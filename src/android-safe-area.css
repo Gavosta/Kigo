@@ -1,0 +1,14 @@
+html, body, #root {
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  min-height: 100dvh;
+}
+
+#root {
+  box-sizing: border-box;
+  min-height: 100dvh;
+  padding-top: max(env(safe-area-inset-top, 0px), 8px);
+}
