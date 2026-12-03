@@ -17,6 +17,8 @@ import {
 import { calculateLevelInfo } from './levels';
 import { createInitialWeeklyState, syncWeeklyState } from './weeklyChallenges';
 import { synthesizeInitialHistory } from './lessonHistory';
+import { API_BASE_URL } from './api';
+import { getAuthToken, clearAuthSession } from './googleAuth';
 
 export const STORAGE_KEY = 'kigo_app_state_v3';
 export const ACCOUNTS_INDEX_KEY = 'kigo_accounts_list_v1';
@@ -87,19 +89,28 @@ let dbSyncDebounceTimer: any = null;
 
 /**
  * Synchronizes user progress with the server database (POST /api/progress/sync).
+ * Nécessite une connexion Google : sans session, la progression reste locale.
  */
 export async function syncProgressWithDatabase(session: FullUserSession): Promise<boolean> {
   if (typeof window === 'undefined') return false;
 
+  const token = getAuthToken();
+  if (!token) return false;
+
   try {
-    const res = await fetch('/api/progress/sync', {
+    const res = await fetch(`${API_BASE_URL}/api/progress/sync`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify(session),
     });
 
+    if (res.status === 401) {
+      clearAuthSession();
+      return false;
+    }
     if (res.ok) {
       const data = await res.json();
       return Boolean(data.success);
@@ -118,15 +129,24 @@ export async function syncNowWithDatabase(session: FullUserSession): Promise<boo
 }
 
 /**
- * Retrieves the latest user progress from the server database (GET /api/progress/:email).
+ * Retrieves the latest progress of the signed-in Google account (GET /api/progress/me).
+ * Le paramètre email est conservé pour compatibilité ; le compte est déterminé par la session.
  */
-export async function fetchProgressFromDatabase(email: string): Promise<FullUserSession | null> {
+export async function fetchProgressFromDatabase(_email?: string): Promise<FullUserSession | null> {
   if (typeof window === 'undefined') return null;
 
-  try {
-    const normalized = email.trim().toLowerCase();
-    const res = await fetch(`/api/progress/${encodeURIComponent(normalized)}`);
+  const token = getAuthToken();
+  if (!token) return null;
 
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/progress/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    if (res.status === 401) {
+      clearAuthSession();
+      return null;
+    }
     if (res.ok) {
       const json = await res.json();
       if (json.success && json.data) {

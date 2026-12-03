@@ -27,7 +27,9 @@
     "vite": "^6.2.3",
     "@capacitor/core": "^7.4.3",
     "@capacitor/android": "^7.4.3",
-    "@capacitor/status-bar": "^7.0.2"
+    "@capacitor/status-bar": "^7.0.2",
+    "@capgo/capacitor-social-login": "^7.0.0",
+    "google-auth-library": "^9.15.0"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",

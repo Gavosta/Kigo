@@ -9,6 +9,7 @@ import { ShopAndProfileView } from './components/ShopAndProfileView';
 import { LessonModal } from './components/LessonModal';
 import { LevelProgressionModal } from './components/LevelProgressionModal';
 import { AccountModal } from './components/AccountModal';
+import { getAuthSession, signInWithGoogle, signOutFromGoogle, GoogleUser } from './utils/googleAuth';
 import {
   UserStats,
   Lesson,
@@ -39,6 +40,7 @@ import {
   syncProgressWithDatabase,
   syncNowWithDatabase,
   fetchProgressFromDatabase,
+  getSavedAccounts,
   FullUserSession,
 } from './utils/storage';
 import { createInitialWeeklyState, syncWeeklyState, getTodayDateString } from './utils/weeklyChallenges';
@@ -61,6 +63,7 @@ export default function App() {
   const [showLevelModal, setShowLevelModal] = useState<boolean>(false);
   const [showAccountModal, setShowAccountModal] = useState<boolean>(false);
   const [autoSaveToast, setAutoSaveToast] = useState<string | null>(null);
+  const [authUser, setAuthUser] = useState<GoogleUser | null>(() => getAuthSession()?.user ?? null);
   const [welcomeBanner, setWelcomeBanner] = useState<string | null>(null);
   const toastTimeoutRef = useRef<any>(null);
 
@@ -825,16 +828,8 @@ export default function App() {
     triggerAutoSaveToast('Profil réinitialisé au Niveau 0 (0 XP).');
   };
 
-  // Reconnection & Account Switcher: Restores the exact saved progress for that account
-  const handleSwitchAccount = (email: string, username?: string) => {
-    const targetEmail = email.trim().toLowerCase();
-    const session = loadUserProgress(targetEmail);
-
-    if (username && username.trim()) {
-      session.stats.username = username.trim();
-    }
-    session.stats.email = email.trim();
-
+  // Applique une session complète à l'état de l'application
+  const applySession = (session: FullUserSession) => {
     const sessionPrefs = analyzeUserLessonPreferences(
       session.lessonHistory || [],
       session.stats,
@@ -853,12 +848,97 @@ export default function App() {
     setLeaderboard(session.leaderboard);
     setHasClaimedMysteryChest(session.hasClaimedMysteryChest);
     setLessonHistory(session.lessonHistory || []);
+  };
+
+  // Reconnection & Account Switcher: Restores the exact saved progress for that account
+  const handleSwitchAccount = (email: string, username?: string) => {
+    const targetEmail = email.trim().toLowerCase();
+    const session = loadUserProgress(targetEmail);
+
+    if (username && username.trim()) {
+      session.stats.username = username.trim();
+    }
+    session.stats.email = email.trim();
+
+    applySession(session);
 
     setWelcomeBanner(
       `Bon retour parmi nous, ${session.stats.username} ! Votre progression (Niveau ${session.stats.level}, ${session.stats.xp} XP) a été entièrement restaurée.`
     );
     setTimeout(() => setWelcomeBanner(null), 6000);
     triggerAutoSaveToast('Compte reconnecté • Progression restaurée ☁️');
+  };
+
+  // Connexion Google : lie le compte, récupère la progression du serveur et la fusionne avec celle de l'appareil
+  const handleGoogleSignIn = async () => {
+    const wasAlreadyLinked = Boolean(getAuthSession());
+    const auth = await signInWithGoogle(); // lève une erreur affichée dans le modal
+    const email = auth.user.email.trim().toLowerCase();
+
+    const progressScore = (s: FullUserSession) =>
+      (s.stats?.xp || 0) * 1000 + (s.completedLessonIds?.length || 0);
+
+    // Candidats : progression du serveur, archive locale de ce compte, progression actuelle (1ère liaison seulement)
+    const candidates: FullUserSession[] = [];
+
+    const serverSession = await fetchProgressFromDatabase(email);
+    if (serverSession?.stats) candidates.push(serverSession);
+
+    if (getSavedAccounts().some((a) => a.email.toLowerCase() === email)) {
+      candidates.push(loadUserProgress(email));
+    }
+
+    const currentIsThisAccount = (stats.email || '').trim().toLowerCase() === email;
+    if (currentIsThisAccount || !wasAlreadyLinked) {
+      candidates.push({
+        stats,
+        completedLessonIds,
+        vocabularyCards,
+        quests,
+        achievements,
+        leaderboard,
+        hasClaimedMysteryChest,
+        weeklyChallenges: weeklyState,
+        lessonHistory,
+      });
+    }
+
+    const best =
+      candidates.sort((x, y) => progressScore(y) - progressScore(x))[0] ||
+      loadUserProgress(email);
+
+    const merged: FullUserSession = {
+      ...best,
+      stats: {
+        ...best.stats,
+        email: auth.user.email,
+        username: auth.user.name || best.stats.username,
+        avatar: auth.user.picture || best.stats.avatar,
+        syncStatus: 'synced',
+        lastSyncTimestamp: Date.now(),
+      },
+    };
+
+    setAuthUser(auth.user);
+    applySession(merged);
+    saveUserProgress(merged);
+    const ok = await syncNowWithDatabase(merged);
+
+    setWelcomeBanner(
+      `Bienvenue, ${merged.stats.username} ! Votre compte Google est lié (Niveau ${merged.stats.level}, ${merged.stats.xp} XP).`
+    );
+    setTimeout(() => setWelcomeBanner(null), 6000);
+    triggerAutoSaveToast(
+      ok
+        ? 'Compte Google connecté • Progression synchronisée ☁️'
+        : 'Compte Google connecté • Synchronisation en attente (serveur injoignable)'
+    );
+  };
+
+  const handleGoogleSignOut = async () => {
+    await signOutFromGoogle();
+    setAuthUser(null);
+    triggerAutoSaveToast('Déconnecté de Google • Progression conservée sur cet appareil');
   };
 
   const hasUnclaimedQuests =
@@ -1033,6 +1113,9 @@ export default function App() {
           onClose={() => setShowAccountModal(false)}
           onSwitchAccount={handleSwitchAccount}
           onForceSync={handleForceSync}
+          authUser={authUser}
+          onGoogleSignIn={handleGoogleSignIn}
+          onGoogleSignOut={handleGoogleSignOut}
         />
       )}
 

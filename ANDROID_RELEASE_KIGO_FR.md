@@ -19,16 +19,27 @@ Le dépôt a été initialisé avec les instructions et le workflow. Le code sou
 Dans GitHub > Settings > Secrets and variables > Actions > Variables, ajouter `KIGO_API_BASE_URL` avec l'URL HTTPS publique du serveur Kigo exposant les routes API utilisées par l'application. Sans cette URL, les fonctions qui dépendent du serveur ne fonctionneront pas dans l'APK.
 
 ## Signature durable
-Configurer ces secrets GitHub Actions :
+Configurer ces secrets GitHub Actions (Settings > Secrets and variables > Actions > **Secrets**) :
 - `ANDROID_KEYSTORE_BASE64` : keystore Android encodé en Base64.
 - `ANDROID_KEY_ALIAS` : alias de la clé.
 - `ANDROID_KEYSTORE_PASSWORD` : mot de passe du keystore.
 - `ANDROID_KEY_PASSWORD` : mot de passe de la clé.
 
-Sans ces secrets, le workflow produit un APK debug de test. Pour distribuer des mises à jour installables par-dessus la version existante, conserver et réutiliser la même clé de signature.
+Pour les créer, lancer une seule fois `./scripts/generate-android-keystore.sh` (nécessite Java) : il génère le keystore, affiche les 4 valeurs à copier et l'empreinte SHA-1. **Sauvegarder `kigo-release.keystore` en lieu sûr** (ne jamais le commiter).
 
-## Connexion Google
-Le flux Google Identity de la version Web doit être configuré pour Android natif avec le package `com.kigo.app` et l'empreinte SHA-1 de la clé de signature. Le flux Web n'est pas automatiquement équivalent à une authentification Android native.
+Sans ces secrets, le workflow n'échoue plus : il produit un **APK debug de test** (`Kigo-<version>-debug.apk`) et affiche un avertissement. Cet APK n'a pas de signature stable : la connexion Google native et les mises à jour par-dessus une version installée ne fonctionneront pas avec lui. Utiliser la signature durable pour distribuer.
+
+## Connexion Google (synchronisation du compte)
+1. Google Cloud Console > APIs et services > Identifiants, dans un même projet, créer :
+   - un ID client OAuth **Application Web** → c'est le `webClientId` ;
+   - un ID client OAuth **Android** avec le package `com.kigo.app` et l'empreinte **SHA-1** du keystore de release (affichée par le script ci-dessus).
+2. Serveur Kigo : définir `GOOGLE_CLIENT_ID` (ID client Web) et `SESSION_SECRET`.
+3. GitHub > Settings > Secrets and variables > Actions > **Variables** : ajouter `KIGO_GOOGLE_WEB_CLIENT_ID` (ID client Web) en plus de `KIGO_API_BASE_URL`.
+4. Si l'application est publiée sur Google Play avec « Play App Signing », ajouter aussi la SHA-1 de la clé de signature Play dans le client Android.
+
+**Sans serveur (tout sur GitHub pour l'instant) :** si `KIGO_API_BASE_URL` n'est pas défini, la connexion Google identifie le compte sur l'appareil (nom, photo, courriel) et la progression reste locale. Seuls `KIGO_GOOGLE_WEB_CLIENT_ID` et la signature Android sont alors nécessaires. La synchronisation entre appareils s'activera quand un serveur sera ajouté.
+
+La progression n'est synchronisée avec le serveur que lorsque l'utilisateur est connecté avec Google ; le serveur vérifie le jeton Google et n'autorise chaque compte qu'à lire/écrire sa propre progression.
 
 ## Limite des mises à jour
 Android n'autorise pas une application à remplacer silencieusement son APK depuis GitHub. L'utilisateur doit installer la nouvelle version, ou l'application doit être distribuée via Google Play ou un mécanisme de mise à jour Android géré.

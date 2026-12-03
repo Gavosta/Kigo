@@ -17,16 +17,21 @@ import {
   LogOut,
   RefreshCw,
   Clock,
+  Loader2,
 } from 'lucide-react';
 import { UserStats } from '../types';
 import { getSavedAccounts, SavedAccountSummary } from '../utils/storage';
 import { sounds } from '../utils/audio';
+import type { GoogleUser } from '../utils/googleAuth';
 
 interface AccountModalProps {
   stats: UserStats;
   onClose: () => void;
   onSwitchAccount: (email: string, username?: string) => void;
   onForceSync: () => void;
+  authUser: GoogleUser | null;
+  onGoogleSignIn: () => Promise<void>;
+  onGoogleSignOut: () => Promise<void>;
 }
 
 export const AccountModal: React.FC<AccountModalProps> = ({
@@ -34,7 +39,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   onClose,
   onSwitchAccount,
   onForceSync,
+  authUser,
+  onGoogleSignIn,
+  onGoogleSignOut,
 }) => {
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleError, setGoogleError] = useState<string | null>(null);
   const [emailInput, setEmailInput] = useState('');
   const [usernameInput, setUsernameInput] = useState('');
   const [isCreatingNew, setIsCreatingNew] = useState(false);
@@ -55,6 +65,30 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     onForceSync();
     setSyncStatusMsg('Progression synchronisée et sauvegardée avec succès ! ☁️');
     setTimeout(() => setSyncStatusMsg(null), 3000);
+  };
+
+  const handleGoogle = async () => {
+    sounds.playTap();
+    setGoogleError(null);
+    setGoogleLoading(true);
+    try {
+      await onGoogleSignIn();
+      sounds.playVictory();
+      onClose();
+    } catch (err: any) {
+      const msg = String(err?.message || err || '');
+      // Annulation volontaire par l'utilisateur : pas d'erreur à afficher
+      if (!/cancel|dismiss|closed|annul/i.test(msg)) {
+        setGoogleError(msg || 'Connexion Google impossible.');
+      }
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
+  const handleGoogleLogout = async () => {
+    sounds.playTap();
+    await onGoogleSignOut();
   };
 
   const formatLastActive = (ts?: number) => {
@@ -170,6 +204,69 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 <span>Sauvegarder</span>
               </button>
             </div>
+          </div>
+
+          {/* Google account sync */}
+          <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-2.5">
+            {authUser ? (
+              <>
+                <div className="flex items-center gap-2.5">
+                  {authUser.picture ? (
+                    <img
+                      src={authUser.picture}
+                      alt={authUser.name}
+                      referrerPolicy="no-referrer"
+                      className="w-9 h-9 rounded-full object-cover border border-slate-700"
+                    />
+                  ) : (
+                    <div className="w-9 h-9 rounded-full bg-slate-800 flex items-center justify-center">
+                      <User className="w-4 h-4 text-slate-400" />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-black text-white truncate">{authUser.name}</div>
+                    <div className="text-[10px] text-emerald-400 font-bold flex items-center gap-1 truncate">
+                      <Check className="w-3 h-3 shrink-0" />
+                      <span className="truncate">Synchronisé avec Google • {authUser.email}</span>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  onClick={handleGoogleLogout}
+                  className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Se déconnecter de Google</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="text-[11px] text-slate-400">
+                  Connectez-vous avec Google pour sauvegarder votre progression dans le cloud et la retrouver sur tous vos appareils.
+                </p>
+                <button
+                  id="google-sign-in-btn"
+                  onClick={handleGoogle}
+                  disabled={googleLoading}
+                  className="w-full py-2.5 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-900 font-black text-xs flex items-center justify-center gap-2 shadow-md active:scale-95 transition"
+                >
+                  {googleLoading ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <svg viewBox="0 0 48 48" className="w-4 h-4" aria-hidden="true">
+                      <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z" />
+                      <path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.4-4.1 7-10.1 7-17.6z" />
+                      <path fill="#FBBC05" d="M10.5 28.7c-.5-1.4-.8-3-.8-4.7s.3-3.2.8-4.7l-7.9-6.1C.9 16.4 0 20.1 0 24s.9 7.6 2.6 10.8l7.9-6.1z" />
+                      <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.300 2.3-6.3 0-11.6-4.1-13.500-9.800l-7.900 6.100C6.500 42.600 14.600 48 24 48z" />
+                    </svg>
+                  )}
+                  <span>{googleLoading ? 'Connexion en cours…' : 'Continuer avec Google'}</span>
+                </button>
+                {googleError && (
+                  <p className="text-[11px] text-rose-400 font-semibold">{googleError}</p>
+                )}
+              </>
+            )}
           </div>
 
           {/* Reconnect / Switch Account Section */}

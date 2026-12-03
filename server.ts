@@ -4,6 +4,8 @@ import fs from "fs";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
+import crypto from "crypto";
+import { OAuth2Client } from "google-auth-library";
 
 dotenv.config();
 
@@ -47,17 +49,137 @@ function writeDatabase(data: { users: Record<string, any>; meta: any }): void {
   }
 }
 
-// Database sync endpoints
-app.post("/api/progress/sync", (req, res) => {
+// ---------------------------------------------------------------------------
+// CORS (l'APK Capacitor appelle l'API depuis l'origine https://localhost)
+// ---------------------------------------------------------------------------
+const ALLOWED_ORIGINS = new Set<string>([
+  "https://localhost",
+  "http://localhost",
+  "capacitor://localhost",
+  "http://localhost:3000",
+  ...(process.env.APP_URL ? [process.env.APP_URL.replace(/\/$/, "")] : []),
+  ...(process.env.CORS_ORIGINS || "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean),
+]);
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  }
+  if (req.method === "OPTIONS") return res.sendStatus(204);
+  next();
+});
+
+// ---------------------------------------------------------------------------
+// Authentification Google + session Kigo signée
+// ---------------------------------------------------------------------------
+// GOOGLE_CLIENT_ID : ID client OAuth "Application Web" (peut en contenir plusieurs, séparés par des virgules)
+const GOOGLE_CLIENT_IDS = (process.env.GOOGLE_CLIENT_ID || "")
+  .split(",")
+  .map((v) => v.trim())
+  .filter(Boolean);
+const googleClient = new OAuth2Client();
+
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 jours
+const SESSION_SECRET =
+  process.env.SESSION_SECRET ||
+  (() => {
+    console.warn(
+      "SESSION_SECRET non défini : un secret temporaire est utilisé, les sessions seront invalidées à chaque redémarrage."
+    );
+    return crypto.randomBytes(32).toString("hex");
+  })();
+
+type SessionPayload = { email: string; sub: string; exp: number };
+
+function b64url(input: Buffer | string): string {
+  return Buffer.from(input).toString("base64url");
+}
+
+function signSession(payload: SessionPayload): string {
+  const body = b64url(JSON.stringify(payload));
+  const sig = crypto.createHmac("sha256", SESSION_SECRET).update(body).digest("base64url");
+  return `${body}.${sig}`;
+}
+
+function verifySession(token: string | undefined): SessionPayload | null {
+  if (!token) return null;
+  const [body, sig] = token.split(".");
+  if (!body || !sig) return null;
+  const expected = crypto.createHmac("sha256", SESSION_SECRET).update(body).digest("base64url");
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf-8")) as SessionPayload;
+    if (!payload.email || !payload.exp || payload.exp < Date.now()) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const header = req.headers.authorization || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : undefined;
+  const session = verifySession(token);
+  if (!session) {
+    return res.status(401).json({ error: "Connexion Google requise ou session expirée" });
+  }
+  (req as any).kigoUser = session;
+  next();
+}
+
+// Échange un ID token Google contre une session Kigo
+app.post("/api/auth/google", async (req, res) => {
+  try {
+    const { idToken } = req.body || {};
+    if (!idToken || typeof idToken !== "string") {
+      return res.status(400).json({ error: "idToken requis" });
+    }
+    if (GOOGLE_CLIENT_IDS.length === 0) {
+      return res.status(503).json({ error: "GOOGLE_CLIENT_ID n'est pas configuré sur le serveur" });
+    }
+
+    const ticket = await googleClient.verifyIdToken({ idToken, audience: GOOGLE_CLIENT_IDS });
+    const g = ticket.getPayload();
+    if (!g || !g.email || !g.sub) {
+      return res.status(401).json({ error: "Jeton Google invalide" });
+    }
+    if (g.email_verified === false) {
+      return res.status(401).json({ error: "Adresse courriel Google non vérifiée" });
+    }
+
+    const email = g.email.trim().toLowerCase();
+    const token = signSession({ email, sub: g.sub, exp: Date.now() + SESSION_TTL_MS });
+
+    return res.json({
+      success: true,
+      token,
+      user: { email, name: g.name || email.split("@")[0], picture: g.picture || null, sub: g.sub },
+    });
+  } catch (err: any) {
+    console.warn("Google sign-in verification failed:", err?.message || err);
+    return res.status(401).json({ error: "Vérification du jeton Google échouée" });
+  }
+});
+
+// Database sync endpoints (authentifiés : le compte vient de la session, pas du corps de la requête)
+app.post("/api/progress/sync", requireAuth, (req, res) => {
   try {
     const payload = req.body;
     if (!payload || !payload.stats) {
       return res.status(400).json({ error: "Données de progression requises" });
     }
 
-    const email = (payload.stats.email || payload.email || "default_user@kigo.app")
-      .trim()
-      .toLowerCase();
+    const email: string = (req as any).kigoUser.email;
+    payload.stats.email = email;
 
     const db = readDatabase();
     db.users[email] = {
@@ -80,16 +202,11 @@ app.post("/api/progress/sync", (req, res) => {
   }
 });
 
-app.get("/api/progress/:email", (req, res) => {
+app.get("/api/progress/me", requireAuth, (req, res) => {
   try {
-    const email = req.params.email.trim().toLowerCase();
+    const email: string = (req as any).kigoUser.email;
     const db = readDatabase();
-    const userRecord = db.users[email] || null;
-
-    return res.json({
-      success: true,
-      data: userRecord,
-    });
+    return res.json({ success: true, data: db.users[email] || null });
   } catch (err: any) {
     console.error("Error fetching progress from DB:", err);
     return res.status(500).json({ error: "Erreur lors de la récupération BDD", details: err?.message });
