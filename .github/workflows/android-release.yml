@@ -14,8 +14,6 @@ permissions:
 jobs:
   android-release:
     runs-on: ubuntu-latest
-    env:
-      HAS_ANDROID_SIGNING: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -58,8 +56,19 @@ jobs:
           }
           EOF
 
+      - name: Verify release signing configuration
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64" || (echo 'Missing ANDROID_KEYSTORE_BASE64 secret' && exit 1)
+          test -n "$ANDROID_KEY_ALIAS" || (echo 'Missing ANDROID_KEY_ALIAS secret' && exit 1)
+          test -n "$ANDROID_KEYSTORE_PASSWORD" || (echo 'Missing ANDROID_KEYSTORE_PASSWORD secret' && exit 1)
+          test -n "$ANDROID_KEY_PASSWORD" || (echo 'Missing ANDROID_KEY_PASSWORD secret' && exit 1)
+
       - name: Configure persistent release signing
-        if: ${{ env.HAS_ANDROID_SIGNING == 'true' }}
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -87,23 +96,13 @@ jobs:
           EOF
 
       - name: Build signed release APK
-        if: ${{ env.HAS_ANDROID_SIGNING == 'true' }}
         working-directory: android
         run: ./gradlew assembleRelease --no-daemon
-
-      - name: Build debug APK (fallback until release signing secrets are configured)
-        if: ${{ env.HAS_ANDROID_SIGNING != 'true' }}
-        working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
 
       - name: Prepare APK
         run: |
           mkdir -p release-assets
-          if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
-            cp android/app/build/outputs/apk/release/app-release.apk release-assets/Kigo-${GITHUB_REF_NAME}-release.apk
-          else
-            cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/Kigo-${GITHUB_REF_NAME}-debug.apk
-          fi
+          cp android/app/build/outputs/apk/release/app-release.apk release-assets/Kigo-${GITHUB_REF_NAME}-release.apk
 
       - name: Upload APK artifact for manual runs
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
