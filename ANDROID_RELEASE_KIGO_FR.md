@@ -18,7 +18,15 @@ Le dépôt a été initialisé avec les instructions et le workflow. Le code sou
 ## Configuration du serveur API
 Dans GitHub > Settings > Secrets and variables > Actions > Variables, ajouter `KIGO_API_BASE_URL` avec l'URL HTTPS publique du serveur Kigo exposant les routes API utilisées par l'application. Sans cette URL, les fonctions qui dépendent du serveur ne fonctionneront pas dans l'APK.
 
-## Signature durable
+## Mode debug (par défaut, aucun secret requis)
+Sans secrets de signature, le workflow produit `Kigo-<version>-debug.apk`, signé avec la clé de debug fixe `keystore/kigo-debug.keystore` (mot de passe standard `android`, alias `androiddebugkey`). La signature reste identique à chaque build : les mises à jour s'installent par-dessus et la connexion Google fonctionne.
+
+Empreinte SHA-1 à déclarer dans Google Cloud (client OAuth Android, package `com.kigo.app`) :
+`17:FF:55:BF:DA:75:1A:CB:24:1D:BC:CD:A9:4B:3C:EE:46:B8:AA:1C`
+
+Cette clé est publique par nature (dépôt GitHub) : suffisante pour tester, à remplacer par la signature durable avant une vraie diffusion.
+
+## Signature durable (plus tard)
 Configurer ces secrets GitHub Actions (Settings > Secrets and variables > Actions > **Secrets**) :
 - `ANDROID_KEYSTORE_BASE64` : keystore Android encodé en Base64.
 - `ANDROID_KEY_ALIAS` : alias de la clé.
@@ -27,7 +35,7 @@ Configurer ces secrets GitHub Actions (Settings > Secrets and variables > Action
 
 Pour les créer, lancer une seule fois `./scripts/generate-android-keystore.sh` (nécessite Java) : il génère le keystore, affiche les 4 valeurs à copier et l'empreinte SHA-1. **Sauvegarder `kigo-release.keystore` en lieu sûr** (ne jamais le commiter).
 
-Sans ces secrets, le workflow n'échoue plus : il produit un **APK debug de test** (`Kigo-<version>-debug.apk`) et affiche un avertissement. Cet APK n'a pas de signature stable : la connexion Google native et les mises à jour par-dessus une version installée ne fonctionneront pas avec lui. Utiliser la signature durable pour distribuer.
+Sans ces secrets, le workflow n'échoue plus : il produit un **APK debug de test** (`Kigo-<version>-debug.apk`) et affiche un avertissement. Utiliser la signature durable pour une vraie diffusion.
 
 ## Connexion Google (synchronisation du compte)
 1. Google Cloud Console > APIs et services > Identifiants, dans un même projet, créer :
