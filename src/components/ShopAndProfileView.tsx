@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 import {
   ShoppingBag,
   Shield,
@@ -69,7 +71,7 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
   const levelInfo = calculateLevelInfo(stats.xp);
 
   useEffect(() => {
-    fetch(`/api/daily-tip?language=${currentLang.name}`)
+    fetch(`${API_BASE_URL}/api/daily-tip?language=${encodeURIComponent(currentLang.name)}`)
       .then((res) => res.json())
       .then((data) => setDailyTip(data))
       .catch(() => {});
