@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 import {
   Mic,
   MicOff,
@@ -157,7 +159,7 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
     setIsTyping(true);
 
     try {
-      const response = await fetch('/api/chat', {
+      const response = await fetch(`${API_BASE_URL}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
