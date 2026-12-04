@@ -6,8 +6,25 @@
  * `kigo-tts-missing` est émis (affiché par <TtsMissingBanner/>) avec un bouton d'installation.
  */
 
-import { Capacitor } from '@capacitor/core';
-import { TextToSpeech } from '@capacitor-community/text-to-speech';
+import { Capacitor, registerPlugin } from '@capacitor/core';
+
+// Pont vers le plugin natif @capacitor-community/text-to-speech (installé côté Android par le workflow).
+// On l'enregistre par son nom pour que le build web ne dépende pas du paquet npm.
+interface TextToSpeechPlugin {
+  speak(options: {
+    text: string;
+    lang?: string;
+    rate?: number;
+    pitch?: number;
+    volume?: number;
+    category?: string;
+    queueStrategy?: number;
+  }): Promise<void>;
+  stop(): Promise<void>;
+  isLanguageSupported(options: { lang: string }): Promise<{ supported: boolean }>;
+  openInstall(): Promise<void>;
+}
+const TextToSpeech = registerPlugin<TextToSpeechPlugin>('TextToSpeech');
 
 export type VoiceGender = 'female' | 'male';
 
