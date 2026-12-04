@@ -73,6 +73,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
   const units: Unit[] = UNITS_DATA[languageId] || UNITS_DATA.es;
 
   const [activeCategoryFilter, setActiveCategoryFilter] = useState<UnitCategory | 'all'>('all');
+  const [selectedUnitId, setSelectedUnitId] = useState<string>(units[0]?.id || '');
   const [activeGuidebookUnit, setActiveGuidebookUnit] = useState<Unit | null>(null);
   const [showDictationModal, setShowDictationModal] = useState<boolean>(false);
   const [showTimedModal, setShowTimedModal] = useState<boolean>(false);
@@ -93,6 +94,8 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
   const filteredUnits = activeCategoryFilter === 'all'
     ? units
     : units.filter((u) => getUnitCategory(u) === activeCategoryFilter);
+  const selectedUnit = filteredUnits.find((u) => u.id === selectedUnitId) || filteredUnits[0];
+  const visibleUnits = selectedUnit ? [selectedUnit] : [];
 
   // Check if a unit is unlocked
   const isUnitUnlocked = (unit: Unit): boolean => {
@@ -481,9 +484,29 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
             ))}
           </div>
 
-          {/* Units Roadmap */}
+          {/* Unit selector: keep the curriculum focused on one unit at a time */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Unité à étudier</div>
+              <div className="text-xs text-slate-500 mt-1">{filteredUnits.length} unités dans cette catégorie</div>
+            </div>
+            <select
+              aria-label="Choisir une unité"
+              value={selectedUnit?.id || ''}
+              onChange={(event) => setSelectedUnitId(event.target.value)}
+              className="w-full sm:max-w-md rounded-xl border border-slate-700 bg-slate-950 px-3 py-3 text-sm font-semibold text-white outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+            >
+              {filteredUnits.map((unit) => {
+                const done = unit.lessons.filter((lesson) => completedLessonIds.includes(lesson.id)).length;
+                const locked = !isUnitUnlocked(unit);
+                return <option key={unit.id} value={unit.id}>{`Unité ${unit.unitNumber} · ${unit.title}${locked ? ' · Verrouillée' : ''} · ${done}/${unit.lessons.length} leçons`}</option>;
+              })}
+            </select>
+          </div>
+
+          {/* One selected unit at a time. No long vertical unit roadmap. */}
           <div className="space-y-6">
-            {filteredUnits.map((unit, unitIdx) => {
+            {visibleUnits.map((unit, unitIdx) => {
               const unlocked = isUnitUnlocked(unit);
               const completedCount = unit.lessons.filter((l) => completedLessonIds.includes(l.id)).length;
               const isUnitCompleted = completedCount === unit.lessons.length;

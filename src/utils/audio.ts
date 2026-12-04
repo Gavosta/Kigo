@@ -143,48 +143,77 @@ class SoundEngine {
 
 export const sounds = new SoundEngine();
 
-// Text to Speech helper with dual speed support (Normal & Tortue)
+// Text-to-speech helper with resilient voice selection for desktop browsers and Android WebView.
+// Some browsers populate getVoices() asynchronously, so speech must still work with
+// the system default voice when the voice list is initially empty.
+let speechRequestId = 0;
+
 export function speakText(
   text: string,
   langCode: string = 'es',
   speed: 'normal' | 'turtle' = 'normal'
-) {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    return;
+): boolean {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text?.trim()) {
+    return false;
   }
 
   const langMap: Record<string, string> = {
-    es: 'es-ES',
-    en: 'en-US',
-    ja: 'ja-JP',
-    it: 'it-IT',
-    de: 'de-DE',
-    fr: 'fr-FR',
-    pt: 'pt-BR',
-    zh: 'zh-CN',
-    ar: 'ar-SA',
-    ru: 'ru-RU',
-    ko: 'ko-KR',
-    nl: 'nl-NL',
+    es: 'es-ES', en: 'en-US', ja: 'ja-JP', it: 'it-IT', de: 'de-DE',
+    fr: 'fr-FR', pt: 'pt-BR', zh: 'zh-CN', ar: 'ar-SA', ru: 'ru-RU',
+    ko: 'ko-KR', nl: 'nl-NL',
   };
+  const normalizedCode = String(langCode).trim().toLowerCase().replace('_', '-');
+  const bcp47 = langMap[normalizedCode] || normalizedCode;
+  const requestId = ++speechRequestId;
+  const synth = window.speechSynthesis;
 
-  const bcp47 = langMap[langCode] || langCode;
+  try {
+    // Clear a stuck/pending utterance before starting a new one (common in Chromium WebView).
+    synth.cancel();
+    synth.resume();
 
-  window.speechSynthesis.cancel(); // Stop any pending speech
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = bcp47;
-  // Turtle mode plays at 0.55x speed for ultra-clear word segmentation
-  utterance.rate = speed === 'turtle' ? 0.55 : 0.9;
-  utterance.pitch = speed === 'turtle' ? 0.95 : 1.0;
+    const utterance = new SpeechSynthesisUtterance(text.trim());
+    utterance.lang = bcp47 || 'es-ES';
+    utterance.rate = speed === 'turtle' ? 0.65 : 0.95;
+    utterance.pitch = speed === 'turtle' ? 0.98 : 1;
+    utterance.volume = 1;
 
-  // Attempt to select a native voice if available
-  const voices = window.speechSynthesis.getVoices();
-  const matchedVoice = voices.find(
-    (v) => v.lang.startsWith(langCode) || v.lang.replace('_', '-').startsWith(bcp47)
-  );
-  if (matchedVoice) {
-    utterance.voice = matchedVoice;
+    const chooseVoice = () => {
+      if (requestId !== speechRequestId) return;
+      const voices = synth.getVoices();
+      const normalizedTarget = utterance.lang.toLowerCase();
+      const matchingVoice = voices.find(v => v.lang.toLowerCase().replace('_', '-') === normalizedTarget)
+        || voices.find(v => v.lang.toLowerCase().replace('_', '-').startsWith(normalizedCode))
+        || voices.find(v => v.lang.toLowerCase().replace('_', '-').startsWith(normalizedTarget.split('-')[0]));
+      if (matchingVoice) utterance.voice = matchingVoice;
+      try {
+        synth.speak(utterance);
+        // Chromium can leave synthesis paused after cancel() or after backgrounding the app.
+        synth.resume();
+      } catch (error) {
+        console.warn('[Kigo] Impossible de démarrer la prononciation :', error);
+      }
+    };
+
+    // Use the current voice list immediately when available. Otherwise wait briefly for
+    // voiceschanged, while retaining a timeout fallback to the device's default voice.
+    const availableVoices = synth.getVoices();
+    if (availableVoices.length) {
+      chooseVoice();
+    } else {
+      let completed = false;
+      const finish = () => {
+        if (completed || requestId !== speechRequestId) return;
+        completed = true;
+        synth.removeEventListener?.('voiceschanged', finish);
+        chooseVoice();
+      };
+      synth.addEventListener?.('voiceschanged', finish, { once: true });
+      window.setTimeout(finish, 350);
+    }
+    return true;
+  } catch (error) {
+    console.warn('[Kigo] Erreur de synthèse vocale :', error);
+    return false;
   }
-
-  window.speechSynthesis.speak(utterance);
 }

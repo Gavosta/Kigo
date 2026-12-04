@@ -57,6 +57,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         {/* Left: Brand mark & Language selector */}
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
+            <img
+              src="/kigo-logo.png"
+              alt="Logo Kigo"
+              className="h-8 w-8 rounded-xl object-cover shadow-lg shadow-cyan-950/30"
+            />
             <span className="font-extrabold tracking-tight text-white text-base sm:text-lg">
               Kigo
             </span>
