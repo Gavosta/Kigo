@@ -6,11 +6,15 @@ import { TTS_MISSING_EVENT, openGoogleTtsStore, openVoiceInstall } from '../util
 /** Bannière affichée quand la voix d'une langue n'est pas disponible sur le téléphone. */
 export const TtsMissingBanner: React.FC = () => {
   const [languageCode, setLanguageCode] = useState<string | null>(null);
+  const [errorDetail, setErrorDetail] = useState('');
+  const [hint, setHint] = useState(false);
 
   useEffect(() => {
     const handler = (e: Event) => {
-      const code = (e as CustomEvent<{ languageCode: string }>).detail?.languageCode || '';
-      setLanguageCode(code || 'xx');
+      const d = (e as CustomEvent<{ languageCode: string; errorDetail?: string }>).detail;
+      setLanguageCode(d?.languageCode || 'xx');
+      setErrorDetail(d?.errorDetail || '');
+      setHint(false);
     };
     window.addEventListener(TTS_MISSING_EVENT, handler);
     return () => window.removeEventListener(TTS_MISSING_EVENT, handler);
@@ -24,10 +28,18 @@ export const TtsMissingBanner: React.FC = () => {
     <div className="fixed left-3 right-3 bottom-24 z-[100] rounded-2xl border border-amber-500/40 bg-slate-900 p-3 shadow-xl space-y-2.5">
       <div className="flex items-start gap-3">
         <Volume2 className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-        <p className="flex-1 text-xs text-slate-200">
-          La voix « {name} » n'est pas disponible sur votre téléphone. Installez « Synthèse vocale Google »,
-          puis téléchargez la langue dans Réglages → Synthèse vocale.
-        </p>
+        <div className="flex-1 space-y-1">
+          <p className="text-xs text-slate-200">
+            Impossible de lire la voix « {name} » sur ce téléphone.
+          </p>
+          {errorDetail && <p className="text-[10px] text-slate-500 break-words">Détail : {errorDetail}</p>}
+          {hint && (
+            <p className="text-[11px] text-amber-300">
+              Si rien ne s'ouvre : Réglages → Gestion globale → Langue → Synthèse vocale → choisissez la langue et
+              téléchargez ses données.
+            </p>
+          )}
+        </div>
         <button type="button" onClick={() => setLanguageCode(null)} aria-label="Fermer" className="text-slate-400 shrink-0">
           <X className="w-4 h-4" />
         </button>
@@ -42,7 +54,10 @@ export const TtsMissingBanner: React.FC = () => {
         </button>
         <button
           type="button"
-          onClick={() => void openVoiceInstall()}
+          onClick={async () => {
+            const ok = await openVoiceInstall();
+            if (!ok) setHint(true);
+          }}
           className="flex-1 px-3 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-100 text-xs font-bold"
         >
           Installer la langue

@@ -306,9 +306,15 @@ export function openGoogleTtsStore(): void {
   }
 }
 
-function notifyMissingVoice(languageCode: string): void {
+function notifyMissingVoice(languageCode: string, errorDetail = ''): void {
   if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(TTS_MISSING_EVENT, { detail: { languageCode } }));
+  window.dispatchEvent(new CustomEvent(TTS_MISSING_EVENT, { detail: { languageCode, errorDetail } }));
+}
+
+function errorToText(e: unknown): string {
+  if (!e) return '';
+  const anyE = e as any;
+  return String(anyE?.message || anyE?.errorMessage || anyE?.code || e).slice(0, 160);
 }
 
 async function speakNative(
@@ -333,6 +339,7 @@ async function speakNative(
     // ignore
   }
   const unique = Array.from(new Set(candidates));
+  let lastError = '';
 
   for (const lang of unique) {
     if (requestId !== speechRequestId) return;
@@ -347,11 +354,12 @@ async function speakNative(
         queueStrategy: 0,
       });
       return; // lecture réussie
-    } catch {
+    } catch (e) {
+      lastError = errorToText(e);
       // essayer la variante suivante
     }
   }
-  if (requestId === speechRequestId) notifyMissingVoice(languageCode);
+  if (requestId === speechRequestId) notifyMissingVoice(languageCode, lastError);
 }
 
 function speakWithBrowser(

@@ -112,6 +112,7 @@ export default function App() {
   const [currentAchievementCelebration, setCurrentAchievementCelebration] = useState<Achievement | null>(null);
   const [achievementToast, setAchievementToast] = useState<Achievement | null>(null);
   const achievementToastTimeoutRef = useRef<any>(null);
+  const appStartedAtRef = useRef<number>(Date.now());
 
   // Recap milestone challenge state
   const [activeRecapLevel, setActiveRecapLevel] = useState<number | null>(null);
@@ -487,10 +488,15 @@ export default function App() {
       awardGems(totalGemsWon);
       awardXp(totalXpWon);
 
-      setUnlockedAchievementQueue((q) => [...q, ...newlyUnlocked]);
-      setCurrentAchievementCelebration((c) => c || newlyUnlocked[0]);
-      triggerAchievementToast(newlyUnlocked[0]);
-      triggerAutoSaveToast(`${newlyUnlocked.length} nouveau(x) succès débloqué(s) (+${totalXpWon} XP)`);
+      // Pas de pop-up de succès à l'ouverture de l'application : les récompenses sont
+      // quand même attribuées, mais la célébration n'apparaît que pendant l'utilisation.
+      const isStartup = Date.now() - appStartedAtRef.current < 6000;
+      if (!isStartup) {
+        setUnlockedAchievementQueue((q) => [...q, ...newlyUnlocked]);
+        setCurrentAchievementCelebration((c) => c || newlyUnlocked[0]);
+        triggerAchievementToast(newlyUnlocked[0]);
+        triggerAutoSaveToast(`${newlyUnlocked.length} nouveau(x) succès débloqué(s) (+${totalXpWon} XP)`);
+      }
     }
   }, [
     stats.streak,
