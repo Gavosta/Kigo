@@ -5,7 +5,10 @@
  * without needing phone system TTS settings.
  */
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+import { Capacitor } from '@capacitor/core';
+import { TextToSpeech } from '@capacitor-community/text-to-speech';
+
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
 export type VoiceGender = 'female' | 'male';
 
@@ -268,14 +271,55 @@ if (typeof window !== 'undefined') {
   window.addEventListener('touchstart', onceUnlock, { passive: true });
 }
 
+function pcmToWav(pcm: Uint8Array, sampleRate: number, channels = 1, bitsPerSample = 16): Uint8Array {
+  const byteRate = (sampleRate * channels * bitsPerSample) / 8;
+  const blockAlign = (channels * bitsPerSample) / 8;
+  const buffer = new ArrayBuffer(44 + pcm.length);
+  const view = new DataView(buffer);
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + pcm.length, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, byteRate, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, bitsPerSample, true);
+  writeStr(36, 'data');
+  view.setUint32(40, pcm.length, true);
+  new Uint8Array(buffer, 44).set(pcm);
+  return new Uint8Array(buffer);
+}
+
 function base64ToBlobUrl(base64: string, mimeType: string): string {
   const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
+  let bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
-  const blob = new Blob([bytes], { type: mimeType || 'audio/wav' });
+  let type = mimeType || 'audio/wav';
+  // Gemini TTS renvoie du PCM brut (ex: "audio/L16;codec=pcm;rate=24000") :
+  // Android WebView ne sait pas le lire dans <audio>, on l'enveloppe en WAV.
+  if (/L16|pcm/i.test(type) || !/wav|mpeg|mp3|ogg|webm|aac|mp4/i.test(type)) {
+    const rateMatch = /rate=(\d+)/i.exec(type);
+    bytes = pcmToWav(bytes, rateMatch ? parseInt(rateMatch[1], 10) : 24000);
+    type = 'audio/wav';
+  }
+  const blob = new Blob([bytes], { type });
   return URL.createObjectURL(blob);
+}
+
+function isNativePlatform(): boolean {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
 }
 
 function stopCurrentPlayback(): void {
@@ -294,9 +338,46 @@ function stopCurrentPlayback(): void {
       // ignore
     }
   }
+  if (isNativePlatform()) {
+    try {
+      void TextToSpeech.stop().catch(() => {});
+    } catch {
+      // ignore
+    }
+  }
 }
 
-function speakWithBrowserFallback(
+/** Arrête immédiatement toute lecture audio/voix en cours (et annule les lectures en attente). */
+export function stopSpeaking(): void {
+  speechRequestId++;
+  stopCurrentPlayback();
+}
+
+async function speakWithNativeTts(
+  text: string,
+  bcp47: string,
+  speed: 'normal' | 'turtle',
+  requestId: number
+): Promise<boolean> {
+  if (!isNativePlatform()) return false;
+  try {
+    if (requestId !== speechRequestId) return true;
+    await TextToSpeech.speak({
+      text,
+      lang: bcp47,
+      rate: speed === 'turtle' ? 0.65 : 0.95,
+      pitch: 1.0,
+      volume: 1.0,
+      category: 'playback',
+      queueStrategy: 0,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function speakWithBrowserFallbackInner(
   text: string,
   normalizedCode: string,
   bcp47: string,
@@ -444,7 +525,7 @@ export function speakText(
   void (async () => {
     try {
       const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 8000);
+      const timeoutId = window.setTimeout(() => controller.abort(), 15000);
       const response = await fetch(`${API_BASE_URL}/api/tts`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -489,4 +570,19 @@ export function speakText(
   })();
 
   return true;
+}
+
+function speakWithBrowserFallback(
+  text: string,
+  normalizedCode: string,
+  bcp47: string,
+  speed: 'normal' | 'turtle',
+  gender: VoiceGender,
+  requestId: number
+): void {
+  if (requestId !== speechRequestId) return;
+  void speakWithNativeTts(text, bcp47, speed, requestId).then((ok) => {
+    if (ok || requestId !== speechRequestId) return;
+    speakWithBrowserFallbackInner(text, normalizedCode, bcp47, speed, gender, requestId);
+  });
 }

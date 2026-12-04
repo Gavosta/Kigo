@@ -37,7 +37,7 @@ import {
   INITIAL_VOCABULARY_CARDS,
   UNITS_DATA,
 } from './data/learningData';
-import { sounds } from './utils/audio';
+import { sounds, stopSpeaking } from './utils/audio';
 import { calculateLevelInfo } from './utils/levels';
 import {
   loadUserProgress,
@@ -1264,7 +1264,10 @@ export default function App() {
       {/* Bottom Mobile Navigation */}
       <BottomNavBar
         activeTab={activeTab}
-        onTabChange={(tab) => setActiveTab(tab)}
+        onTabChange={(tab) => {
+          stopSpeaking();
+          setActiveTab(tab);
+        }}
         hasUnclaimedQuests={hasUnclaimedQuests}
       />
 

@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { ConversationMessage, SupportedLanguageId } from '../types';
 import { CONVERSATION_SCENARIOS, SUPPORTED_LANGUAGES } from '../data/learningData';
-import { sounds, speakText } from '../utils/audio';
+import { sounds, speakText, stopSpeaking } from '../utils/audio';
 import { DualSpeedSpeaker } from './DualSpeedSpeaker';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
@@ -62,6 +62,18 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
     }, 350);
     return () => clearTimeout(timer);
   }, [selectedScenarioId, languageId, activeScenario]);
+
+  // Quand l'utilisateur quitte l'onglet Tuteur : couper voix + micro
+  useEffect(() => {
+    return () => {
+      stopSpeaking();
+      try {
+        recognitionRef.current?.abort?.();
+      } catch {
+        // ignore
+      }
+    };
+  }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
