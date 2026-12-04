@@ -27,6 +27,12 @@ interface TextToSpeechPlugin {
 }
 const TextToSpeech = registerPlugin<TextToSpeechPlugin>('TextToSpeech');
 
+// Petit plugin natif Kigo (ajouté par le workflow Android) : ouvre les réglages de voix du téléphone.
+interface KigoVoicePlugin {
+  openVoiceSettings(): Promise<void>;
+}
+const KigoVoice = registerPlugin<KigoVoicePlugin>('KigoVoice');
+
 export type VoiceGender = 'female' | 'male';
 
 export interface KigoVoiceOption {
@@ -286,9 +292,19 @@ export function stopSpeaking(): void {
   stopCurrentPlayback();
 }
 
-/** Ouvre l'écran Android d'installation des voix (peut ne rien faire sur certains téléphones). */
+/**
+ * Ouvre l'écran des voix du téléphone en essayant plusieurs méthodes, l'une après l'autre.
+ * Android interdit à une application d'installer elle-même une voix : l'utilisateur
+ * télécharge la langue depuis cet écran.
+ */
 export async function openVoiceInstall(): Promise<boolean> {
   if (!isNativePlatform()) return false;
+  try {
+    await KigoVoice.openVoiceSettings();
+    return true;
+  } catch {
+    // essayer la méthode suivante
+  }
   try {
     await TextToSpeech.openInstall();
     return true;

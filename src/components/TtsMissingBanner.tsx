@@ -35,7 +35,7 @@ export const TtsMissingBanner: React.FC = () => {
           {errorDetail && <p className="text-[10px] text-slate-500 break-words">Détail : {errorDetail}</p>}
           {hint && (
             <p className="text-[11px] text-amber-300">
-              Si rien ne s'ouvre : Réglages → Gestion globale → Langue → Synthèse vocale → choisissez la langue et
+              Ouvrez à la main : Réglages → Gestion globale → Langue → Synthèse vocale → choisissez la langue et
               téléchargez ses données.
             </p>
           )}
@@ -60,7 +60,7 @@ export const TtsMissingBanner: React.FC = () => {
           }}
           className="flex-1 px-3 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-100 text-xs font-bold"
         >
-          Installer la langue
+          Ouvrir les réglages de voix
         </button>
       </div>
     </div>
