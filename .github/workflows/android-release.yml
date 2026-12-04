@@ -74,6 +74,19 @@ jobs:
           }
           EOF
 
+                - name: Pin androidx.browser (compatible with compileSdk 35)
+        run: |
+          cat >> android/build.gradle <<'EOF'
+
+          allprojects {
+              configurations.all {
+                  resolutionStrategy {
+                      force 'androidx.browser:browser:1.8.0'
+                  }
+              }
+          }
+          EOF
+
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
