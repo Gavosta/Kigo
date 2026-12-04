@@ -74,7 +74,7 @@ jobs:
           }
           EOF
 
-                - name: Pin androidx.browser (compatible with compileSdk 35)
+      - name: Pin androidx.browser (compatible with compileSdk 35)
         run: |
           cat >> android/build.gradle <<'EOF'
 
