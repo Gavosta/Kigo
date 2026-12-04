@@ -9,7 +9,15 @@ import { ShopAndProfileView } from './components/ShopAndProfileView';
 import { LessonModal } from './components/LessonModal';
 import { LevelProgressionModal } from './components/LevelProgressionModal';
 import { AccountModal } from './components/AccountModal';
-import { getAuthSession, signInWithGoogle, signOutFromGoogle, GoogleUser } from './utils/googleAuth';
+import { DriveConfirmModal, PendingDriveAction } from './components/DriveConfirmModal';
+import {
+  initGoogleAuth,
+  getCachedGoogleUser,
+  getGoogleDriveAccessToken,
+  signInWithGoogle,
+  signOutFromGoogle,
+  GoogleUser,
+} from './utils/googleAuth';
 import {
   UserStats,
   Lesson,
@@ -37,9 +45,10 @@ import {
   createDefaultStats,
   DEFAULT_USER_EMAIL,
   DEFAULT_USERNAME,
-  syncProgressWithDatabase,
-  syncNowWithDatabase,
-  fetchProgressFromDatabase,
+  inspectProgressFromGoogleDrive,
+  syncProgressWithGoogleDrive,
+  deleteCloudSaveInGoogleDrive,
+  sanitizeLoadedAccount,
   getSavedAccounts,
   FullUserSession,
 } from './utils/storage';
@@ -55,7 +64,7 @@ import { evaluateAchievements } from './utils/achievements';
 import { AchievementRewardModal } from './components/AchievementRewardModal';
 import { AchievementToastNotification } from './components/AchievementToastNotification';
 import { RecapLevelModal } from './components/RecapLevelModal';
-import { CloudCheck, Check, Sparkles, X } from 'lucide-react';
+import { CloudCheck, Sparkles, X } from 'lucide-react';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabType>('learn');
@@ -63,7 +72,12 @@ export default function App() {
   const [showLevelModal, setShowLevelModal] = useState<boolean>(false);
   const [showAccountModal, setShowAccountModal] = useState<boolean>(false);
   const [autoSaveToast, setAutoSaveToast] = useState<string | null>(null);
-  const [authUser, setAuthUser] = useState<GoogleUser | null>(() => getAuthSession()?.user ?? null);
+  const [authUser, setAuthUser] = useState<GoogleUser | null>(() => getCachedGoogleUser());
+  const [needsDriveAuth, setNeedsDriveAuth] = useState<boolean>(() => !getGoogleDriveAccessToken());
+  const [driveFileId, setDriveFileId] = useState<string | null>(null);
+  const [hasPendingDriveSync, setHasPendingDriveSync] = useState<boolean>(false);
+  const [pendingDriveAction, setPendingDriveAction] = useState<PendingDriveAction | null>(null);
+  const [driveBusy, setDriveBusy] = useState<boolean>(false);
   const [welcomeBanner, setWelcomeBanner] = useState<string | null>(null);
   const toastTimeoutRef = useRef<any>(null);
 
@@ -114,14 +128,14 @@ export default function App() {
       level: calculateLevelInfo(stats.xp + rewardXp).level,
       recapCompletedLevels: updatedRecaps,
       lastSyncTimestamp: Date.now(),
-      syncStatus: 'synced',
+      syncStatus: 'saved_locally',
     };
 
     setStats(newStats);
     setActiveRecapLevel(null);
+    setHasPendingDriveSync(true);
 
-    // Save and push to server DB immediately
-    void syncNowWithDatabase({
+    saveUserProgress({
       stats: newStats,
       completedLessonIds,
       vocabularyCards,
@@ -172,7 +186,19 @@ export default function App() {
     );
   };
 
-  // Auto-sync weekly reset on mount, database hydration & daily quests
+  const buildCurrentSessionSnapshot = (overrideStats?: UserStats): FullUserSession => ({
+    stats: overrideStats || stats,
+    completedLessonIds,
+    vocabularyCards,
+    quests,
+    achievements,
+    leaderboard,
+    hasClaimedMysteryChest,
+    weeklyChallenges: weeklyState,
+    lessonHistory,
+  });
+
+  // Subscribe to Firebase Auth state & keep local device cache flushed on hide
   useEffect(() => {
     setWeeklyState((prev) => syncWeeklyState(prev, lessonHistory));
 
@@ -183,109 +209,229 @@ export default function App() {
       triggerAutoSaveToast('Nouveaux défis du jour générés selon vos préférences ! 🎯');
     }
 
-    // Hydrate progress from persistent database if server has saved data
-    const emailToSync = stats.email || DEFAULT_USER_EMAIL;
-    fetchProgressFromDatabase(emailToSync)
-      .then((dbSession) => {
-        if (dbSession && dbSession.stats) {
-          const dbXp = dbSession.stats.xp || 0;
-          const currentXp = stats.xp || 0;
-          const dbLessonsCount = (dbSession.completedLessonIds || []).length;
-          const currentLessonsCount = completedLessonIds.length;
+    const unsubscribeAuth = initGoogleAuth(
+      (user) => {
+        setAuthUser(user);
+        setNeedsDriveAuth(false);
+      },
+      (user) => {
+        setAuthUser(user);
+        setNeedsDriveAuth(true);
+      }
+    );
 
-          // If database has more progression or local was an empty initial profile
-          if (dbXp > currentXp || dbLessonsCount > currentLessonsCount) {
-            setStats(dbSession.stats);
-            setCompletedLessonIds(dbSession.completedLessonIds || []);
-            setVocabularyCards(dbSession.vocabularyCards || []);
-            if (dbSession.quests) setQuests(dbSession.quests);
-            if (dbSession.weeklyChallenges) setWeeklyState(dbSession.weeklyChallenges);
-            if (dbSession.achievements) setAchievements(dbSession.achievements);
-            if (dbSession.leaderboard) setLeaderboard(dbSession.leaderboard);
-            if (dbSession.lessonHistory) setLessonHistory(dbSession.lessonHistory);
-            triggerAutoSaveToast('Progression synchronisée avec la base de données Kigo ! ☁️');
-          } else {
-            // Push current state to server DB to ensure 100% sync
-            syncNowWithDatabase({
-              stats,
-              completedLessonIds,
-              vocabularyCards,
-              quests,
-              achievements,
-              leaderboard,
-              hasClaimedMysteryChest,
-              weeklyChallenges: weeklyState,
-              lessonHistory,
-            });
-          }
-        }
-      })
-      .catch((err) => {
-        console.warn('Initial database fetch note:', err);
-      });
-
-    // Handle pagehide & mobile app backgrounding to guarantee zero progress loss
-    const flushSyncKeepalive = () => {
-      void syncNowWithDatabase(
-        {
-          stats,
-          completedLessonIds,
-          vocabularyCards,
-          quests,
-          achievements,
-          leaderboard,
-          hasClaimedMysteryChest,
-          weeklyChallenges: weeklyState,
-          lessonHistory,
-        },
-        true
-      );
+    const flushLocalSave = () => {
+      saveUserProgress(buildCurrentSessionSnapshot());
     };
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
-        flushSyncKeepalive();
+        flushLocalSave();
       }
     };
-    window.addEventListener('pagehide', flushSyncKeepalive);
+    window.addEventListener('pagehide', flushLocalSave);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
-      window.removeEventListener('pagehide', flushSyncKeepalive);
+      unsubscribeAuth();
+      window.removeEventListener('pagehide', flushLocalSave);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 
-  const handleForceSync = async () => {
+  const handleInspectDrive = async () => {
     sounds.playTap();
-    const currentSession: FullUserSession = {
-      stats: {
-        ...stats,
-        syncStatus: 'synced',
-        lastSyncTimestamp: Date.now(),
-      },
-      completedLessonIds,
-      vocabularyCards,
-      quests,
-      achievements,
-      leaderboard,
-      hasClaimedMysteryChest,
-      weeklyChallenges: weeklyState,
-      lessonHistory,
-    };
-    saveUserProgress(currentSession);
-    const ok = await syncNowWithDatabase(currentSession);
-    setStats((prev) => ({
-      ...prev,
-      syncStatus: 'synced',
-      lastSyncTimestamp: Date.now(),
-    }));
-    if (ok) {
-      triggerAutoSaveToast('Base de données Kigo synchronisée avec succès (0 perte de données) ☁️');
+    const token = getGoogleDriveAccessToken();
+    if (!token) {
+      setNeedsDriveAuth(true);
+      setShowAccountModal(true);
+      triggerAutoSaveToast('Reconnectez votre compte Google pour accéder à Google Drive.');
+      return;
+    }
+
+    const res = await inspectProgressFromGoogleDrive(token);
+    if (res.needsAuth) {
+      setNeedsDriveAuth(true);
+      setShowAccountModal(true);
+      triggerAutoSaveToast('Session Google expirée — reconnectez votre compte.');
+      return;
+    }
+    if (res.error) {
+      triggerAutoSaveToast(res.error);
+      return;
+    }
+    if (res.fileId) {
+      setDriveFileId(res.fileId);
+    }
+
+    const localSession = buildCurrentSessionSnapshot();
+    if (res.session && res.fileId) {
+      setPendingDriveAction({
+        mode: 'conflict',
+        localSession,
+        driveSession: res.session,
+        driveFileId: res.fileId,
+        driveModifiedTime: res.modifiedTime,
+      });
     } else {
-      triggerAutoSaveToast('Progression sauvegardée localement (prêt pour la synchronisation) ☁️');
+      setPendingDriveAction({
+        mode: 'save',
+        sessionToSave: localSession,
+        fileExists: false,
+      });
     }
   };
 
-  const triggerAutoSaveToast = (msg = 'Progression sauvegardée automatiquement ☁️') => {
+  const handleForceSync = async () => {
+    sounds.playTap();
+    const currentSession = buildCurrentSessionSnapshot({
+      ...stats,
+      lastSyncTimestamp: Date.now(),
+    });
+    saveUserProgress(currentSession);
+
+    const token = getGoogleDriveAccessToken();
+    if (!token) {
+      setNeedsDriveAuth(true);
+      setShowAccountModal(true);
+      triggerAutoSaveToast('Connectez Google pour sauvegarder dans votre Google Drive.');
+      return;
+    }
+
+    const inspectRes = await inspectProgressFromGoogleDrive(token);
+    if (inspectRes.needsAuth) {
+      setNeedsDriveAuth(true);
+      setShowAccountModal(true);
+      triggerAutoSaveToast('Session Google expirée — reconnectez votre compte.');
+      return;
+    }
+
+    if (inspectRes.fileId) {
+      setDriveFileId(inspectRes.fileId);
+    }
+
+    const driveLessons = Object.values(inspectRes.session?.stats?.completedLessonsByLang || {}).reduce(
+      (sum, list) => sum + (Array.isArray(list) ? list.length : 0),
+      0
+    ) || (inspectRes.session?.completedLessonIds || []).length;
+
+    setPendingDriveAction({
+      mode: 'save',
+      sessionToSave: currentSession,
+      fileExists: Boolean(inspectRes.fileId),
+      existingDriveXp: inspectRes.session?.stats?.xp ?? 0,
+      existingDriveLessons: driveLessons,
+      driveFileId: inspectRes.fileId || driveFileId,
+    });
+  };
+
+  const handleConfirmDriveWrite = async (
+    sessionToWrite: FullUserSession,
+    knownFileId?: string | null
+  ) => {
+    const token = getGoogleDriveAccessToken();
+    if (!token) {
+      setPendingDriveAction(null);
+      setNeedsDriveAuth(true);
+      setShowAccountModal(true);
+      triggerAutoSaveToast('Reconnectez Google Drive pour finaliser la sauvegarde.');
+      return;
+    }
+
+    setDriveBusy(true);
+    try {
+      const syncedSession: FullUserSession = {
+        ...sessionToWrite,
+        stats: {
+          ...sessionToWrite.stats,
+          syncStatus: 'synced',
+          lastSyncTimestamp: Date.now(),
+        },
+      };
+      const result = await syncProgressWithGoogleDrive(
+        syncedSession,
+        knownFileId ?? driveFileId,
+        token
+      );
+      if (result.needsAuth) {
+        setNeedsDriveAuth(true);
+        setPendingDriveAction(null);
+        setShowAccountModal(true);
+        triggerAutoSaveToast('Session Google expirée — veuillez vous reconnecter.');
+        return;
+      }
+      if (!result.ok) {
+        triggerAutoSaveToast(result.error || 'Échec de la sauvegarde sur Google Drive.');
+        return;
+      }
+
+      if (result.fileId) setDriveFileId(result.fileId);
+      setHasPendingDriveSync(false);
+      setStats(syncedSession.stats);
+      saveUserProgress(syncedSession);
+      setPendingDriveAction(null);
+      sounds.playVictory();
+      triggerAutoSaveToast('Progression sauvegardée dans votre Google Drive ☁️');
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  const handleConfirmLoadDriveSession = (driveSession: FullUserSession, fileId: string) => {
+    const emailToUse = authUser?.email || driveSession.stats.email || DEFAULT_USER_EMAIL;
+    const normalized = sanitizeLoadedAccount(
+      {
+        ...driveSession,
+        stats: {
+          ...driveSession.stats,
+          email: emailToUse,
+          username: authUser?.name || driveSession.stats.username,
+          avatar: authUser?.picture || driveSession.stats.avatar,
+          syncStatus: 'synced',
+          lastSyncTimestamp: Date.now(),
+        },
+      },
+      emailToUse
+    );
+    setDriveFileId(fileId);
+    setHasPendingDriveSync(false);
+    applySession(normalized);
+    saveUserProgress(normalized);
+    setPendingDriveAction(null);
+    sounds.playVictory();
+    setWelcomeBanner(
+      `Sauvegarde Google Drive chargée (Niveau ${normalized.stats.level}, ${normalized.stats.xp} XP).`
+    );
+    setTimeout(() => setWelcomeBanner(null), 6000);
+    triggerAutoSaveToast('Sauvegarde restaurée depuis Google Drive ☁️');
+  };
+
+  const handleConfirmDriveDelete = async () => {
+    const token = getGoogleDriveAccessToken();
+    if (!token) {
+      setPendingDriveAction(null);
+      setNeedsDriveAuth(true);
+      triggerAutoSaveToast('Session Google expirée — fichier cloud non modifié.');
+      return;
+    }
+
+    setDriveBusy(true);
+    try {
+      const res = await deleteCloudSaveInGoogleDrive(token);
+      if (res.needsAuth) {
+        setNeedsDriveAuth(true);
+        setPendingDriveAction(null);
+        triggerAutoSaveToast('Session Google expirée — reconnectez-vous pour supprimer sur Drive.');
+        return;
+      }
+      setDriveFileId(null);
+      setHasPendingDriveSync(false);
+      setPendingDriveAction(null);
+      triggerAutoSaveToast('Sauvegarde supprimée de votre Google Drive.');
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  const triggerAutoSaveToast = (msg = 'Progression enregistrée sur cet appareil') => {
     setAutoSaveToast(msg);
     if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
     toastTimeoutRef.current = setTimeout(() => {
@@ -293,7 +439,7 @@ export default function App() {
     }, 2500);
   };
 
-  // Immediate automatic progress saving across all metrics & account archive
+  // Immediate automatic local cache saving across all metrics
   useEffect(() => {
     saveUserProgress({
       stats,
@@ -334,7 +480,7 @@ export default function App() {
 
     if (newlyUnlocked.length > 0) {
       const totalGemsWon = newlyUnlocked.reduce((acc, a) => acc + (a.rewardGems || 50), 0);
-      const totalXpWon = newlyUnlocked.reduce((acc, a) => acc + (a.rewardXp || 80), 0);
+      const totalXpWon = newlyUnlocked.reduce((acc, a) => acc + (a.rewardXp || 25), 0);
 
       // Award achievement bonus rewards
       awardGems(totalGemsWon);
@@ -393,9 +539,11 @@ export default function App() {
         dailyXpProgress: newDailyProgress,
         monthlyChallengeXp: newMonthlyXp,
         lastSyncTimestamp: Date.now(),
-        syncStatus: 'synced',
+        syncStatus: 'saved_locally',
       };
     });
+
+    setHasPendingDriveSync(true);
 
     // Update quest (XP category)
     setQuests((prev) => updateDailyQuestsProgress(prev, 'xp', amount));
@@ -419,7 +567,7 @@ export default function App() {
       };
     });
 
-    triggerAutoSaveToast(`+${amount} XP enregistrés automatiquement ☁️`);
+    triggerAutoSaveToast(`+${amount} XP enregistrés sur cet appareil`);
   };
 
   const awardGems = (amount: number) => {
@@ -493,7 +641,7 @@ export default function App() {
         streak: prev.streakActiveToday ? prev.streak : prev.streak + 1,
         streakActiveToday: true,
         lastSyncTimestamp: Date.now(),
-        syncStatus: 'synced',
+        syncStatus: 'saved_locally',
         completedLessonsByLang: {
           ...(prev.completedLessonsByLang || {}),
           [lang]: updatedForLang,
@@ -501,6 +649,7 @@ export default function App() {
         perfectLessonsCount: (prev.perfectLessonsCount || 0) + (isLessonPerfect ? 1 : 0),
       };
     });
+    setHasPendingDriveSync(true);
 
     // Update daily quests (lesson and perfection categories)
     setQuests((prev) => {
@@ -607,8 +756,25 @@ export default function App() {
       if (Array.isArray(parsed.lessonHistory)) {
         setLessonHistory(parsed.lessonHistory);
       }
+      setHasPendingDriveSync(true);
       sounds.playVictory();
-      triggerAutoSaveToast('Sauvegarde restaurée avec succès ! 🎉');
+      triggerAutoSaveToast('Sauvegarde restaurée localement ! 🎉');
+
+      if (getGoogleDriveAccessToken()) {
+        const importedSession = sanitizeLoadedAccount(
+          {
+            ...buildCurrentSessionSnapshot(importedStats),
+            ...parsed,
+            stats: importedStats,
+          },
+          importedStats.email || DEFAULT_USER_EMAIL
+        );
+        setPendingDriveAction({
+          mode: 'import_overwrite',
+          importedSession,
+          driveFileId,
+        });
+      }
       return true;
     } catch {
       return false;
@@ -701,7 +867,7 @@ export default function App() {
     if (!challenge || !challenge.completed || challenge.claimed) return;
 
     sounds.playGems();
-    awardXp(challenge.rewardGems || 100);
+    awardXp(challenge.rewardGems || 35);
 
     setWeeklyState((prev) => ({
       ...prev,
@@ -709,7 +875,7 @@ export default function App() {
         c.id === challengeId ? { ...c, claimed: true } : c
       ),
     }));
-    triggerAutoSaveToast(`Défi hebdo validé (+${challenge.rewardGems || 100} XP)`);
+    triggerAutoSaveToast(`Défi hebdo validé (+${challenge.rewardGems || 35} XP)`);
   };
 
   const handleClaimWeeklyBonus = () => {
@@ -717,7 +883,7 @@ export default function App() {
     const allDone = weeklyState.challenges.every((c) => c.completed);
     if (!allDone) return;
 
-    const bonusXp = weeklyState.allBonusGems || 500;
+    const bonusXp = weeklyState.allBonusGems || 90;
     sounds.playVictory();
     awardXp(bonusXp);
 
@@ -731,9 +897,9 @@ export default function App() {
   const handleOpenMysteryChest = () => {
     if (hasClaimedMysteryChest) return;
     sounds.playVictory();
-    awardXp(120);
+    awardXp(15);
     setHasClaimedMysteryChest(true);
-    triggerAutoSaveToast('Coffre quotidien ouvert (+120 XP)');
+    triggerAutoSaveToast('Coffre quotidien ouvert (+15 XP)');
   };
 
   // Add friend (by username or ID) with automatic persistence
@@ -834,6 +1000,10 @@ export default function App() {
 
     sounds.playVictory();
     triggerAutoSaveToast('Profil réinitialisé au Niveau 0 (0 XP).');
+
+    if (getGoogleDriveAccessToken()) {
+      setPendingDriveAction({ mode: 'reset_delete' });
+    }
   };
 
   // Applique une session complète à l'état de l'application
@@ -858,7 +1028,7 @@ export default function App() {
     setLessonHistory(session.lessonHistory || []);
   };
 
-  // Reconnection & Account Switcher: Restores the exact saved progress for that account
+  // Reconnection & Account Switcher: Restores the exact saved local profile for that account
   const handleSwitchAccount = (email: string, username?: string) => {
     const targetEmail = email.trim().toLowerCase();
     const session = loadUserProgress(targetEmail);
@@ -871,81 +1041,94 @@ export default function App() {
     applySession(session);
 
     setWelcomeBanner(
-      `Bon retour parmi nous, ${session.stats.username} ! Votre progression (Niveau ${session.stats.level}, ${session.stats.xp} XP) a été entièrement restaurée.`
+      `Bon retour parmi nous, ${session.stats.username} ! Votre progression (Niveau ${session.stats.level}, ${session.stats.xp} XP) a été restaurée.`
     );
     setTimeout(() => setWelcomeBanner(null), 6000);
-    triggerAutoSaveToast('Compte reconnecté • Progression restaurée ☁️');
+    triggerAutoSaveToast('Profil chargé');
   };
 
-  // Connexion Google : lie le compte, récupère la progression du serveur et la fusionne avec celle de l'appareil
+  // Connexion Google + Inspection Google Drive AppData (aucune écriture cloud sans confirmation explicite)
   const handleGoogleSignIn = async () => {
-    const wasAlreadyLinked = Boolean(getAuthSession());
-    const auth = await signInWithGoogle(); // lève une erreur affichée dans le modal
-    const email = auth.user.email.trim().toLowerCase();
+    const wasAlreadyLinked = Boolean(authUser);
+    const { user, accessToken } = await signInWithGoogle();
+    const email = user.email.trim().toLowerCase();
+
+    setAuthUser(user);
+    setNeedsDriveAuth(false);
 
     const progressScore = (s: FullUserSession) =>
       (s.stats?.xp || 0) * 1000 + (s.completedLessonIds?.length || 0);
 
-    // Candidats : progression du serveur, archive locale de ce compte, progression actuelle (1ère liaison seulement)
-    const candidates: FullUserSession[] = [];
-
-    const serverSession = await fetchProgressFromDatabase(email);
-    if (serverSession?.stats) candidates.push(serverSession);
-
-    if (getSavedAccounts().some((a) => a.email.toLowerCase() === email)) {
-      candidates.push(loadUserProgress(email));
+    const driveRes = await inspectProgressFromGoogleDrive(accessToken);
+    if (driveRes.fileId) {
+      setDriveFileId(driveRes.fileId);
     }
 
+    // Best local candidate for this user
+    const localCandidates: FullUserSession[] = [];
+    if (getSavedAccounts().some((a) => a.email.toLowerCase() === email)) {
+      localCandidates.push(loadUserProgress(email));
+    }
     const currentIsThisAccount = (stats.email || '').trim().toLowerCase() === email;
     if (currentIsThisAccount || !wasAlreadyLinked) {
-      candidates.push({
-        stats,
-        completedLessonIds,
-        vocabularyCards,
-        quests,
-        achievements,
-        leaderboard,
-        hasClaimedMysteryChest,
-        weeklyChallenges: weeklyState,
-        lessonHistory,
-      });
+      localCandidates.push(buildCurrentSessionSnapshot());
     }
-
-    const best =
-      candidates.sort((x, y) => progressScore(y) - progressScore(x))[0] ||
+    const bestLocal =
+      localCandidates.sort((x, y) => progressScore(y) - progressScore(x))[0] ||
       loadUserProgress(email);
 
-    const merged: FullUserSession = {
-      ...best,
+    const updatedLocal: FullUserSession = {
+      ...bestLocal,
       stats: {
-        ...best.stats,
-        email: auth.user.email,
-        username: auth.user.name || best.stats.username,
-        avatar: auth.user.picture || best.stats.avatar,
-        syncStatus: 'synced',
-        lastSyncTimestamp: Date.now(),
+        ...bestLocal.stats,
+        email: user.email,
+        username: user.name || bestLocal.stats.username,
+        avatar: user.picture || bestLocal.stats.avatar,
       },
     };
 
-    setAuthUser(auth.user);
-    applySession(merged);
-    saveUserProgress(merged);
-    const ok = await syncNowWithDatabase(merged);
+    if (driveRes.session && driveRes.fileId) {
+      const driveScore = progressScore(driveRes.session);
+      const localScore = progressScore(updatedLocal);
 
+      if (localScore === 0 || driveScore >= localScore) {
+        // Read-only restore from Google Drive onto device (no Drive mutation)
+        handleConfirmLoadDriveSession(driveRes.session, driveRes.fileId);
+      } else {
+        // Both local and Drive have distinct progress: ask user explicitly before modifying Drive
+        applySession(updatedLocal);
+        saveUserProgress(updatedLocal);
+        setPendingDriveAction({
+          mode: 'conflict',
+          localSession: updatedLocal,
+          driveSession: driveRes.session,
+          driveFileId: driveRes.fileId,
+          driveModifiedTime: driveRes.modifiedTime,
+        });
+      }
+      return;
+    }
+
+    // No Drive save file yet: bind Google identity locally and ask explicit confirmation to create kigo-save-v1.json
+    applySession(updatedLocal);
+    saveUserProgress(updatedLocal);
+    setHasPendingDriveSync(true);
     setWelcomeBanner(
-      `Bienvenue, ${merged.stats.username} ! Votre compte Google est lié (Niveau ${merged.stats.level}, ${merged.stats.xp} XP).`
+      `Bienvenue, ${updatedLocal.stats.username} ! Compte Google connecté.`
     );
     setTimeout(() => setWelcomeBanner(null), 6000);
-    triggerAutoSaveToast(
-      ok
-        ? 'Compte Google connecté • Progression synchronisée ☁️'
-        : 'Compte Google connecté • Synchronisation en attente (serveur injoignable)'
-    );
+    setPendingDriveAction({
+      mode: 'save',
+      sessionToSave: updatedLocal,
+      fileExists: false,
+    });
   };
 
   const handleGoogleSignOut = async () => {
     await signOutFromGoogle();
     setAuthUser(null);
+    setNeedsDriveAuth(true);
+    setDriveFileId(null);
     triggerAutoSaveToast('Déconnecté de Google • Progression conservée sur cet appareil');
   };
 
@@ -1065,8 +1248,14 @@ export default function App() {
               onBuyItem={handleBuyItem}
               onResetProgress={handleResetProgress}
               onForceSync={handleForceSync}
+              onInspectDrive={handleInspectDrive}
               onImportBackup={handleImportBackup}
               onOpenAccountModal={() => setShowAccountModal(true)}
+              authUser={authUser}
+              needsDriveAuth={needsDriveAuth}
+              hasPendingDriveSync={hasPendingDriveSync}
+              onGoogleSignIn={handleGoogleSignIn}
+              onGoogleSignOut={handleGoogleSignOut}
             />
           </div>
         )}
@@ -1113,16 +1302,31 @@ export default function App() {
         />
       )}
 
-      {/* Account Login, Reconnection & Profile Modal */}
+      {/* Account Login, Reconnection & Google Drive Modal */}
       {showAccountModal && (
         <AccountModal
           stats={stats}
           onClose={() => setShowAccountModal(false)}
           onSwitchAccount={handleSwitchAccount}
           onForceSync={handleForceSync}
+          onInspectDrive={handleInspectDrive}
           authUser={authUser}
+          needsDriveAuth={needsDriveAuth}
           onGoogleSignIn={handleGoogleSignIn}
           onGoogleSignOut={handleGoogleSignOut}
+        />
+      )}
+
+      {/* Explicit Confirmation Modal for Google Drive writes/conflicts/deletions */}
+      {pendingDriveAction && (
+        <DriveConfirmModal
+          action={pendingDriveAction}
+          userEmail={authUser?.email || stats.email}
+          isBusy={driveBusy}
+          onConfirmWrite={handleConfirmDriveWrite}
+          onLoadDriveSession={handleConfirmLoadDriveSession}
+          onConfirmDelete={handleConfirmDriveDelete}
+          onCancel={() => setPendingDriveAction(null)}
         />
       )}
 

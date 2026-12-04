@@ -228,7 +228,7 @@ export const QuickVocabQuizModal: React.FC<QuickVocabQuizModalProps> = ({
       // Completed quiz
       setIsComplete(true);
       const finalScore = score + (selectedOption === currentQ.correctAnswer ? 0 : 0);
-      const earnedXp = Math.max(10, finalScore * 6);
+      const earnedXp = Math.max(5, finalScore * 3);
       const earnedGems = finalScore >= 4 ? 10 : 5;
 
       onAwardXp(earnedXp);
@@ -482,7 +482,7 @@ export const QuickVocabQuizModal: React.FC<QuickVocabQuizModalProps> = ({
               <div className="grid grid-cols-2 gap-3 text-left">
                 <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800">
                   <span className="text-[11px] text-slate-400 block font-medium">XP Gagné</span>
-                  <span className="text-base font-bold text-amber-400 tabular-nums">+{Math.max(10, score * 6)} XP</span>
+                  <span className="text-base font-bold text-amber-400 tabular-nums">+{Math.max(5, score * 3)} XP</span>
                 </div>
                 <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800">
                   <span className="text-[11px] text-slate-400 block font-medium">Termes validés</span>

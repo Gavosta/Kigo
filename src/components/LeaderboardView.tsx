@@ -85,7 +85,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
               Bonus podium (Top 3)
             </span>
             <span className="text-sm font-extrabold text-amber-300 tabular-nums">
-              +150 XP
+              +50 XP
             </span>
           </div>
         </div>

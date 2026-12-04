@@ -5,6 +5,7 @@ import {
   BookOpen,
   Sparkles,
   RotateCcw,
+  Cloud,
   CloudCheck,
   RefreshCw,
   Download,
@@ -16,12 +17,16 @@ import {
   CheckCircle2,
   Smartphone,
   Volume2,
+  DownloadCloud,
+  LogOut,
 } from 'lucide-react';
 import { UserStats, ShopItem, LessonHistoryEntry } from '../types';
 import { SUPPORTED_LANGUAGES, UNITS_DATA } from '../data/learningData';
 import { sounds, speakText } from '../utils/audio';
 import { VoiceManager } from './VoiceManager';
 import { checkForAppUpdate, AppUpdateInfo, CURRENT_APP_VERSION } from '../utils/appUpdate';
+import type { GoogleUser } from '../utils/googleAuth';
+import { GoogleSignInButton } from './GoogleSignInButton';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
@@ -31,9 +36,15 @@ interface ShopAndProfileViewProps {
   lessonHistory?: LessonHistoryEntry[];
   onBuyItem?: (item: ShopItem) => void;
   onResetProgress: () => void;
-  onForceSync?: () => void;
+  onForceSync?: () => void | Promise<void>;
+  onInspectDrive?: () => void | Promise<void>;
   onImportBackup?: (jsonStr: string) => boolean;
   onOpenAccountModal?: () => void;
+  authUser?: GoogleUser | null;
+  needsDriveAuth?: boolean;
+  hasPendingDriveSync?: boolean;
+  onGoogleSignIn?: () => Promise<void>;
+  onGoogleSignOut?: () => Promise<void>;
 }
 
 export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
@@ -42,8 +53,14 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
   lessonHistory = [],
   onResetProgress,
   onForceSync,
+  onInspectDrive,
   onImportBackup,
   onOpenAccountModal,
+  authUser = null,
+  needsDriveAuth = true,
+  hasPendingDriveSync = false,
+  onGoogleSignIn,
+  onGoogleSignOut,
 }) => {
   const [dailyTip, setDailyTip] = useState<{
     phrase: string;
@@ -56,6 +73,8 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
   const [importError, setImportError] = useState<string | null>(null);
   const [showResetConfirmModal, setShowResetConfirmModal] = useState<boolean>(false);
   const [importJsonText, setImportJsonText] = useState<string>('');
+  const [googleLoading, setGoogleLoading] = useState<boolean>(false);
+  const [googleError, setGoogleError] = useState<string | null>(null);
 
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo>({
     currentVersion: CURRENT_APP_VERSION,
@@ -96,9 +115,27 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
 
   const handleManualSync = () => {
     sounds.playTap();
-    if (onForceSync) onForceSync();
-    setSyncToast('Compte et progression enregistrés dans la base SQLite');
-    setTimeout(() => setSyncToast(null), 3500);
+    if (onForceSync) {
+      void onForceSync();
+    }
+  };
+
+  const handleGoogleConnect = async () => {
+    if (!onGoogleSignIn) return;
+    sounds.playTap();
+    setGoogleError(null);
+    setGoogleLoading(true);
+    try {
+      await onGoogleSignIn();
+      sounds.playVictory();
+    } catch (err: any) {
+      const msg = String(err?.message || err || '');
+      if (!/cancel|dismiss|closed|annul/i.test(msg)) {
+        setGoogleError(msg || 'Connexion Google Drive impossible.');
+      }
+    } finally {
+      setGoogleLoading(false);
+    }
   };
 
   const handleExportBackup = () => {
@@ -127,7 +164,7 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
       const success = onImportBackup(importJsonText);
       if (success) {
         setShowImportModal(false);
-        setSyncToast('Compte restauré avec succès');
+        setSyncToast('Compte restauré localement avec succès');
         setTimeout(() => setSyncToast(null), 3000);
       } else {
         setImportError('Format de sauvegarde JSON invalide.');
@@ -295,57 +332,142 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
           </section>
         </div>
 
-        {/* RIGHT COLUMN (5 cols): Database & Account Sync, Tracked Languages, Tip, Reset */}
+        {/* RIGHT COLUMN (5 cols): Google Drive Cloud Save, Tracked Languages, Tip, Reset */}
         <div className="lg:col-span-5 space-y-5">
-          {/* Account & SQLite Database Sync */}
+          {/* Account & Google Drive AppData Save */}
           <section className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
-                  <CloudCheck className="w-5 h-5" />
+                  {authUser && !needsDriveAuth ? (
+                    <CloudCheck className="w-5 h-5" />
+                  ) : (
+                    <Cloud className="w-5 h-5" />
+                  )}
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold text-white">Compte & Base de données</h2>
-                  <span className="text-xs text-emerald-400 font-medium">
-                    Sauvegarde SQLite automatique
+                  <h2 className="text-sm font-bold text-white">Compte & Google Drive</h2>
+                  <span
+                    className={`text-xs font-medium ${
+                      authUser && !needsDriveAuth
+                        ? 'text-emerald-400'
+                        : authUser
+                        ? 'text-amber-300'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    {authUser && !needsDriveAuth
+                      ? hasPendingDriveSync
+                        ? 'Modifications à envoyer sur Drive'
+                        : 'Sauvegarde Google Drive prête'
+                      : authUser
+                      ? 'Reconnexion Google Drive requise'
+                      : 'Non connecté à Google Drive'}
                   </span>
                 </div>
               </div>
 
-              <button
-                type="button"
-                id="force-sync-btn"
-                onClick={handleManualSync}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Sauvegarder</span>
-              </button>
-            </div>
-
-            <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between text-xs gap-2 flex-wrap">
-              <div className="flex items-center gap-2 text-slate-300 min-w-0">
-                <Mail className="w-4 h-4 text-slate-400 shrink-0" />
-                <span className="font-semibold text-slate-100 truncate">
-                  {stats.email || 'Beauparlant224@gmail.com'}
-                </span>
-              </div>
-              {onOpenAccountModal && (
+              {authUser && !needsDriveAuth && (
                 <button
                   type="button"
-                  id="profile-reconnect-account-btn"
-                  onClick={() => {
-                    sounds.playTap();
-                    onOpenAccountModal();
-                  }}
-                  className="min-h-[36px] px-3 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-semibold transition active:scale-95 cursor-pointer"
+                  id="force-sync-btn"
+                  onClick={handleManualSync}
+                  className="min-h-[40px] px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
                 >
-                  Gérer le compte
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Sauvegarder</span>
                 </button>
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            {authUser && !needsDriveAuth ? (
+              <div className="space-y-2.5">
+                <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between text-xs gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 text-slate-300 min-w-0">
+                    <Mail className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span className="font-semibold text-slate-100 truncate">
+                      {authUser.email}
+                    </span>
+                  </div>
+                  {onGoogleSignOut && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sounds.playTap();
+                        void onGoogleSignOut();
+                      }}
+                      className="min-h-[34px] px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <LogOut className="w-3 h-3" />
+                      <span>Déconnecter</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {onInspectDrive && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sounds.playTap();
+                        void onInspectDrive();
+                      }}
+                      className="min-h-[40px] py-2 px-3 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-cyan-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                    >
+                      <DownloadCloud className="w-3.5 h-3.5" />
+                      <span>Vérifier Drive</span>
+                    </button>
+                  )}
+                  {onOpenAccountModal && (
+                    <button
+                      type="button"
+                      id="profile-reconnect-account-btn"
+                      onClick={() => {
+                        sounds.playTap();
+                        onOpenAccountModal();
+                      }}
+                      className="min-h-[40px] py-2 px-3 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-200 text-xs font-semibold transition cursor-pointer"
+                    >
+                      Gérer le compte
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  {authUser
+                    ? `Session rechargée pour ${authUser.email}. Reconnectez votre compte pour lire ou enregistrer votre progression dans Google Drive.`
+                    : 'Vos progrès sont stockés localement. Connectez votre compte Google pour sauvegarder votre progression dans Google Drive.'}
+                </p>
+                {onGoogleSignIn && (
+                  <GoogleSignInButton
+                    id="profile-google-signin-btn"
+                    onClick={() => void handleGoogleConnect()}
+                    loading={googleLoading}
+                    label={authUser ? 'Reconnecter Google Drive' : 'Continuer avec Google'}
+                  />
+                )}
+                {googleError && (
+                  <p className="text-xs text-rose-400 font-semibold">{googleError}</p>
+                )}
+                {onOpenAccountModal && (
+                  <button
+                    type="button"
+                    id="profile-reconnect-account-btn"
+                    onClick={() => {
+                      sounds.playTap();
+                      onOpenAccountModal();
+                    }}
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-cyan-300 text-xs font-semibold transition cursor-pointer"
+                  >
+                    Profils locaux ({stats.email || 'Beauparlant224@gmail.com'})
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1 border-t border-slate-800/80">
               <button
                 type="button"
                 id="export-backup-btn"

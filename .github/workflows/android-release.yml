@@ -64,14 +64,23 @@ jobs:
               </style>
           </resources>
           EOF
-          python3 - <<'PY'
-          import os, subprocess, sys
-          try:
-              from PIL import Image, ImageDraw
-          except ImportError:
-              subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "pillow"])
-              from PIL import Image, ImageDraw
+          if ! python3 -c "import PIL" 2>/dev/null; then
+            if sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil; then
+              ICON_PYTHON="python3"
+            else
+              rm -rf /tmp/kigo-venv
+              python3 -m venv /tmp/kigo-venv
+              /tmp/kigo-venv/bin/pip install --quiet pillow
+              ICON_PYTHON="/tmp/kigo-venv/bin/python"
+            fi
+          else
+            ICON_PYTHON="python3"
+          fi
+          "$ICON_PYTHON" - <<'PY'
+          import os
+          from PIL import Image, ImageDraw
 
+          resample_filter = getattr(Image, "Resampling", Image).LANCZOS
           src = Image.open("public/kigo-logo.png").convert("RGBA")
           densities = {
               "mipmap-mdpi": (48, 108),
@@ -84,7 +93,7 @@ jobs:
           for folder, (icon_px, fg_px) in densities.items():
               out_dir = os.path.join(res_dir, folder)
               os.makedirs(out_dir, exist_ok=True)
-              resized = src.resize((icon_px, icon_px), Image.Resampling.LANCZOS)
+              resized = src.resize((icon_px, icon_px), resample_filter)
               resized.save(os.path.join(out_dir, "ic_launcher.png"))
 
               mask = Image.new("L", (icon_px, icon_px), 0)
@@ -95,7 +104,7 @@ jobs:
 
               fg = Image.new("RGBA", (fg_px, fg_px), (2, 6, 23, 255))
               inner = int(fg_px * 0.72)
-              logo_fg = src.resize((inner, inner), Image.Resampling.LANCZOS)
+              logo_fg = src.resize((inner, inner), resample_filter)
               offset = (fg_px - inner) // 2
               fg.paste(logo_fg, (offset, offset), logo_fg)
               fg.save(os.path.join(out_dir, "ic_launcher_foreground.png"))

@@ -141,7 +141,7 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
   const canClaimGrandBonus = allWeeklyDone && !weeklyState.allBonusClaimed;
   const totalPossibleWeeklyXp =
     weeklyState.challenges.reduce((sum, c) => sum + c.rewardGems, 0) +
-    (weeklyState.allBonusGems || 500);
+    (weeklyState.allBonusGems || 90);
 
   return (
     <div className="w-full space-y-5 pb-8">
@@ -180,7 +180,7 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
           </div>
           <div className="text-left">
             <div className="text-xs font-bold text-white">
-              {hasClaimedMysteryChest ? 'Bonus du jour reçu' : 'Bonus quotidien +120 XP'}
+              {hasClaimedMysteryChest ? 'Bonus du jour reçu' : 'Bonus quotidien +15 XP'}
             </div>
             <div className="text-[11px] text-slate-400">
               {hasClaimedMysteryChest ? 'Disponible demain' : 'Toucher pour ouvrir'}
@@ -315,7 +315,7 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
                       Grand Prix Hebdomadaire
                     </div>
                     <div className="text-[11px] text-amber-300 font-semibold tabular-nums">
-                      +{weeklyState.allBonusGems || 500} XP bonus (5/5 défis)
+                      +{weeklyState.allBonusGems || 90} XP bonus (5/5 défis)
                     </div>
                   </div>
                 </div>
@@ -684,7 +684,7 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
                       </div>
 
                       <span className="text-xs font-extrabold text-amber-400 shrink-0 tabular-nums">
-                        +{ach.rewardXp || 80} XP
+                        +{ach.rewardXp || 25} XP
                       </span>
                     </div>
 

@@ -15,6 +15,7 @@ import { Exercise, SupportedLanguageId } from '../types';
 import { getRecapExercisesForLevel } from '../utils/recapExercises';
 import { getRecapLevelThreshold } from '../utils/levels';
 import { sounds, speakText } from '../utils/audio';
+import { matchesBaseText } from '../utils/textNormalization';
 
 interface RecapLevelModalProps {
   level: number;
@@ -42,7 +43,7 @@ export const RecapLevelModal: React.FC<RecapLevelModalProps> = ({
 
   const currentExercise = exercises[currentIndex] || exercises[0];
   const rewardGems = threshold?.recapRewardGems || 100;
-  const rewardXp = threshold?.recapRewardXp || 120;
+  const rewardXp = threshold?.recapRewardXp || 40;
 
   // Reset answer states on next question
   const resetQuestionState = () => {
@@ -71,18 +72,26 @@ export const RecapLevelModal: React.FC<RecapLevelModalProps> = ({
 
     let userCorrect = false;
 
-    if (currentExercise.type === 'word_order') {
+    if (currentExercise.type === 'word_order' || currentExercise.type === 'translate') {
       const formedAnswer = selectedWords.join(' ').trim();
       const expected = Array.isArray(currentExercise.correctAnswer)
         ? currentExercise.correctAnswer[0]
         : currentExercise.correctAnswer;
-      userCorrect = formedAnswer.toLowerCase() === expected.trim().toLowerCase();
+      userCorrect = matchesBaseText(
+        formedAnswer,
+        expected,
+        currentExercise.acceptableVariations
+      ).isMatch;
     } else {
       const chosen = selectedOption || '';
       const expected = Array.isArray(currentExercise.correctAnswer)
         ? currentExercise.correctAnswer[0]
         : currentExercise.correctAnswer;
-      userCorrect = chosen.trim().toLowerCase() === expected.trim().toLowerCase();
+      userCorrect = matchesBaseText(
+        chosen,
+        expected,
+        currentExercise.acceptableVariations
+      ).isMatch;
     }
 
     setIsAnswerChecked(true);
@@ -202,7 +211,7 @@ export const RecapLevelModal: React.FC<RecapLevelModalProps> = ({
             </div>
 
             {/* Answer Options */}
-            {currentExercise.type === 'word_order' ? (
+            {(currentExercise.type === 'word_order' || currentExercise.type === 'translate') ? (
               <div className="space-y-3">
                 <div className="min-h-12 p-3 rounded-2xl bg-slate-950/90 border border-slate-800 flex flex-wrap gap-2 items-center">
                   {selectedWords.length === 0 ? (

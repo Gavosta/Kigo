@@ -190,7 +190,7 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
       setMessages((prev) => [...prev, kigoMsg]);
       sounds.playGems();
       speakText(data.reply, languageId);
-      onAwardXp(data.xpAwarded || 20);
+      onAwardXp(data.xpAwarded || 5);
       onIncrementAIQuest();
     } catch {
       const fallbackMsg: ConversationMessage = {
@@ -202,7 +202,7 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
         timestamp: "À l'instant",
       };
       setMessages((prev) => [...prev, fallbackMsg]);
-      onAwardXp(10);
+      onAwardXp(3);
     } finally {
       setIsTyping(false);
     }
@@ -424,7 +424,7 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
           </button>
         </form>
         <div className="flex items-center justify-between text-[11px] text-slate-400 px-1 pt-2">
-          <span>+20 XP par échange avec le tuteur</span>
+          <span>+5 XP par échange avec le tuteur</span>
           <span className="flex items-center gap-1">
             <Zap className="w-3.5 h-3.5 text-amber-400" /> Réponses adaptées à votre niveau
           </span>

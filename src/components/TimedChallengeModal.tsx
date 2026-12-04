@@ -163,7 +163,7 @@ export const TimedChallengeModal: React.FC<TimedChallengeModalProps> = ({
       spread: 70,
       origin: { y: 0.6 },
     });
-    const xpWon = score * 15;
+    const xpWon = Math.max(4, score * 3);
     const gemsWon = Math.max(5, score * 2);
     onAwardXp(xpWon);
     onAwardGems(gemsWon);
@@ -210,7 +210,7 @@ export const TimedChallengeModal: React.FC<TimedChallengeModalProps> = ({
             <div className="grid grid-cols-2 gap-3 max-w-xs mx-auto">
               <div className="p-3 bg-slate-900 border border-slate-800 rounded-2xl">
                 <span className="text-[10px] text-slate-400 font-bold block">XP GAGNÉS</span>
-                <span className="text-xl font-black text-amber-400 tabular-nums">+{score * 15} XP</span>
+                <span className="text-xl font-black text-amber-400 tabular-nums">+{Math.max(4, score * 3)} XP</span>
               </div>
               <div className="p-3 bg-slate-900 border border-slate-800 rounded-2xl">
                 <span className="text-[10px] text-slate-400 font-bold block">BONNES RÉPONSES</span>

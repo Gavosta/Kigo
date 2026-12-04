@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Flame,
   ChevronDown,
@@ -41,7 +42,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   };
 
   return (
-    <header className="shrink-0 z-30 bg-slate-950/95 backdrop-blur-md border-b border-slate-800/80 px-3 sm:px-6 py-2">
+    <header className="shrink-0 z-30 bg-slate-950 border-b border-slate-800/80 px-3 sm:px-6 py-2">
       <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
         {/* Zone 1: Brand mark */}
         <div className="flex items-center gap-2.5 shrink-0">
@@ -159,130 +160,139 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         </div>
       </div>
 
-      {/* Streak Information Modal */}
-      {showStreakModal && (
-        <div className="fixed inset-0 z-50 kigo-modal-safe-top bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center ${
-                    isFieryStreak
-                      ? 'bg-orange-500/20 border border-orange-500/40 text-orange-400'
-                      : 'bg-amber-500/15 border border-amber-500/30 text-amber-400'
-                  }`}
-                >
-                  <Flame
-                    className={`w-5 h-5 ${
+      {/* Streak Information Modal rendered in portal so it is never clipped by header */}
+      {showStreakModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 kigo-modal-safe-top bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4"
+            onClick={() => setShowStreakModal(false)}
+          >
+            <div
+              className="w-full max-w-md max-h-[calc(100dvh-2rem-var(--kigo-safe-top))] overflow-y-auto bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl p-5 space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center ${
                       isFieryStreak
-                        ? 'fill-orange-500 animate-fire-flicker text-amber-300'
-                        : 'fill-amber-400'
+                        ? 'bg-orange-500/20 border border-orange-500/40 text-orange-400'
+                        : 'bg-amber-500/15 border border-amber-500/30 text-amber-400'
+                    }`}
+                  >
+                    <Flame
+                      className={`w-5 h-5 ${
+                        isFieryStreak
+                          ? 'fill-orange-500 animate-fire-flicker text-amber-300'
+                          : 'fill-amber-400'
+                      }`}
+                    />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-white">Série d'apprentissage</h3>
+                    <span className="text-xs text-slate-400">Régularité quotidienne</span>
+                  </div>
+                </div>
+
+                <button
+                  id="close-streak-modal-btn"
+                  type="button"
+                  onClick={() => {
+                    sounds.playTap();
+                    setShowStreakModal(false);
+                  }}
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div
+                className={`p-5 rounded-2xl text-center space-y-2 border ${
+                  isFieryStreak
+                    ? 'bg-gradient-to-b from-orange-950/40 to-slate-950 border-orange-500/40'
+                    : 'bg-slate-950 border-slate-800'
+                }`}
+              >
+                <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/15 flex items-center justify-center">
+                  <Flame
+                    className={`w-8 h-8 ${
+                      isFieryStreak
+                        ? 'text-amber-300 fill-orange-500 animate-fire-flicker'
+                        : 'text-amber-400 fill-amber-400'
                     }`}
                   />
                 </div>
-                <div>
-                  <h3 className="text-sm font-bold text-white">Série d'apprentissage</h3>
-                  <span className="text-xs text-slate-400">Régularité quotidienne</span>
+
+                <div className="text-3xl font-extrabold text-white tracking-tight tabular-nums">
+                  {stats.streak} jour{stats.streak > 1 ? 's' : ''}
+                </div>
+
+                {isFieryStreak ? (
+                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-orange-300">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                    <span>Série ardente active</span>
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-400">
+                    Complétez 4 jours consécutifs pour allumer la flamme ardente.
+                  </p>
+                )}
+              </div>
+
+              <div
+                className={`p-3 rounded-2xl border text-xs flex items-center gap-2.5 ${
+                  stats.streakActiveToday
+                    ? 'bg-emerald-950/30 border-emerald-500/30 text-emerald-200'
+                    : 'bg-slate-950 border-slate-800 text-slate-300'
+                }`}
+              >
+                <div
+                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                    stats.streakActiveToday
+                      ? 'bg-emerald-500/20 text-emerald-400'
+                      : 'bg-amber-500/15 text-amber-400'
+                  }`}
+                >
+                  {stats.streakActiveToday ? (
+                    <Check className="w-4 h-4 stroke-[2.5]" />
+                  ) : (
+                    <Calendar className="w-4 h-4" />
+                  )}
+                </div>
+                <div className="text-xs leading-snug">
+                  {stats.streakActiveToday
+                    ? "Objectif du jour accompli : votre série est validée pour aujourd'hui."
+                    : `Terminez une leçon aujourd'hui pour passer à ${stats.streak + 1} jour(s).`}
                 </div>
               </div>
 
+              {stats.streakFreezes > 0 && (
+                <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 text-xs flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Shield className="w-4 h-4 text-cyan-400" />
+                    <span className="font-semibold text-slate-200">Protections actives</span>
+                  </div>
+                  <span className="font-bold text-cyan-300 tabular-nums">{stats.streakFreezes}</span>
+                </div>
+              )}
+
               <button
-                id="close-streak-modal-btn"
+                id="confirm-streak-modal-btn"
                 type="button"
                 onClick={() => {
                   sounds.playTap();
                   setShowStreakModal(false);
                 }}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+                className="w-full min-h-[44px] py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition active:scale-98 cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                Continuer
               </button>
             </div>
-
-            <div
-              className={`p-5 rounded-2xl text-center space-y-2 border ${
-                isFieryStreak
-                  ? 'bg-gradient-to-b from-orange-950/40 to-slate-950 border-orange-500/40'
-                  : 'bg-slate-950 border-slate-800'
-              }`}
-            >
-              <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/15 flex items-center justify-center">
-                <Flame
-                  className={`w-8 h-8 ${
-                    isFieryStreak
-                      ? 'text-amber-300 fill-orange-500 animate-fire-flicker'
-                      : 'text-amber-400 fill-amber-400'
-                  }`}
-                />
-              </div>
-
-              <div className="text-3xl font-extrabold text-white tracking-tight tabular-nums">
-                {stats.streak} jour{stats.streak > 1 ? 's' : ''}
-              </div>
-
-              {isFieryStreak ? (
-                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-orange-300">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                  <span>Série ardente active</span>
-                </div>
-              ) : (
-                <p className="text-xs text-slate-400">
-                  Complétez 4 jours consécutifs pour allumer la flamme ardente.
-                </p>
-              )}
-            </div>
-
-            <div
-              className={`p-3 rounded-2xl border text-xs flex items-center gap-2.5 ${
-                stats.streakActiveToday
-                  ? 'bg-emerald-950/30 border-emerald-500/30 text-emerald-200'
-                  : 'bg-slate-950 border-slate-800 text-slate-300'
-              }`}
-            >
-              <div
-                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                  stats.streakActiveToday
-                    ? 'bg-emerald-500/20 text-emerald-400'
-                    : 'bg-amber-500/15 text-amber-400'
-                }`}
-              >
-                {stats.streakActiveToday ? (
-                  <Check className="w-4 h-4 stroke-[2.5]" />
-                ) : (
-                  <Calendar className="w-4 h-4" />
-                )}
-              </div>
-              <div className="text-xs leading-snug">
-                {stats.streakActiveToday
-                  ? "Objectif du jour accompli : votre série est validée pour aujourd'hui."
-                  : `Terminez une leçon aujourd'hui pour passer à ${stats.streak + 1} jour(s).`}
-              </div>
-            </div>
-
-            {stats.streakFreezes > 0 && (
-              <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 text-xs flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Shield className="w-4 h-4 text-cyan-400" />
-                  <span className="font-semibold text-slate-200">Protections actives</span>
-                </div>
-                <span className="font-bold text-cyan-300 tabular-nums">{stats.streakFreezes}</span>
-              </div>
-            )}
-
-            <button
-              id="confirm-streak-modal-btn"
-              type="button"
-              onClick={() => {
-                sounds.playTap();
-                setShowStreakModal(false);
-              }}
-              className="w-full py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition active:scale-98 cursor-pointer"
-            >
-              Continuer
-            </button>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </header>
   );
 };

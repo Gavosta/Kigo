@@ -449,7 +449,7 @@ app.post("/api/chat", async (req, res) => {
         translation: fallback.translation,
         correction: null,
         suggestions: fallback.suggestions,
-        xpAwarded: 20,
+        xpAwarded: 5,
         streakBonus: true,
       });
     }
@@ -510,7 +510,7 @@ Règles impératives :
       translation: parsed.translation || "Génial !",
       correction: parsed.correction || null,
       suggestions: parsed.suggestions && Array.isArray(parsed.suggestions) ? parsed.suggestions : ["Bien sûr !"],
-      xpAwarded: 25,
+      xpAwarded: 5,
     });
   } catch (error: any) {
     console.warn("Gemini API call notice:", error?.message || error);
@@ -550,7 +550,7 @@ Règles impératives :
       translation: fb.translation,
       correction: null,
       suggestions: fb.suggestions,
-      xpAwarded: 20,
+      xpAwarded: 5,
     });
   }
 });

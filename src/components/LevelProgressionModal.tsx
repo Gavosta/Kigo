@@ -52,6 +52,7 @@ export const LevelProgressionModal: React.FC<LevelProgressionModalProps> = ({
   const currentInfo = calculateLevelInfo(xp);
   const [activeTab, setActiveTab] = useState<LevelFilterTab>('focus');
   const [selectedJumpLevel, setSelectedJumpLevel] = useState<number>(currentInfo.level);
+  const [confirmReset, setConfirmReset] = useState<boolean>(false);
   const currentLevelRowRef = useRef<HTMLDivElement | null>(null);
 
   // Auto-scroll to current level row when switching to 'all'
@@ -202,7 +203,7 @@ export const LevelProgressionModal: React.FC<LevelProgressionModalProps> = ({
               <div className="flex items-center gap-2 min-w-0">
                 <Crown className="w-4 h-4 text-amber-400 fill-amber-400 shrink-0" />
                 <span className="text-xs font-black text-amber-300 truncate tabular-nums">
-                  Bilan Niv. {currentRecapAvailable.level} disponible (+{currentRecapAvailable.recapRewardXp || 120} XP)
+                  Bilan Niv. {currentRecapAvailable.level} disponible (+{currentRecapAvailable.recapRewardXp || 40} XP)
                 </span>
               </div>
               <button
@@ -452,7 +453,7 @@ export const LevelProgressionModal: React.FC<LevelProgressionModalProps> = ({
                     {/* XP reward */}
                     <div className="text-right shrink-0 flex flex-col items-end gap-0.5">
                       <span className="text-xs font-black text-amber-300 tabular-nums">
-                        +{lvl.recapRewardXp || 120} XP
+                        +{lvl.recapRewardXp || 40} XP
                       </span>
                     </div>
                   </div>
@@ -572,17 +573,43 @@ export const LevelProgressionModal: React.FC<LevelProgressionModalProps> = ({
             Continuer à pratiquer
           </button>
 
-          {onResetProgress && (
+          {onResetProgress && !confirmReset && (
             <button
-              onClick={() => {
-                onResetProgress();
-                onClose();
-              }}
+              type="button"
+              onClick={() => setConfirmReset(true)}
               className="w-full py-1.5 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-[11px] font-bold flex items-center justify-center gap-1.5 transition active:scale-98 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5 text-rose-400" />
               <span>Réinitialiser mon profil</span>
             </button>
+          )}
+
+          {onResetProgress && confirmReset && (
+            <div className="p-2.5 rounded-xl bg-rose-950/40 border border-rose-500/40 flex items-center justify-between gap-2">
+              <span className="text-[11px] text-rose-200 font-semibold">
+                Remettre le profil à 0 XP ?
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold cursor-pointer"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmReset(false);
+                    onResetProgress();
+                    onClose();
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold cursor-pointer"
+                >
+                  Confirmer
+                </button>
+              </div>
+            </div>
           )}
         </div>
       </div>

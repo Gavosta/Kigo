@@ -4,33 +4,33 @@ import {
   User,
   Mail,
   ShieldCheck,
-  RotateCcw,
   Check,
-  Sparkles,
   ArrowRight,
   Flame,
   Zap,
-  Globe2,
   Trophy,
-  PlusCircle,
   LogIn,
   LogOut,
   RefreshCw,
   Clock,
-  Loader2,
+  Cloud,
+  DownloadCloud,
 } from 'lucide-react';
 import { UserStats } from '../types';
-import { getSavedAccounts, SavedAccountSummary } from '../utils/storage';
+import { getSavedAccounts } from '../utils/storage';
 import { sounds } from '../utils/audio';
 import type { GoogleUser } from '../utils/googleAuth';
 import { VoiceManager } from './VoiceManager';
+import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface AccountModalProps {
   stats: UserStats;
   onClose: () => void;
   onSwitchAccount: (email: string, username?: string) => void;
-  onForceSync: () => void;
+  onForceSync: () => void | Promise<void>;
+  onInspectDrive?: () => void | Promise<void>;
   authUser: GoogleUser | null;
+  needsDriveAuth: boolean;
   onGoogleSignIn: () => Promise<void>;
   onGoogleSignOut: () => Promise<void>;
 }
@@ -40,7 +40,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   onClose,
   onSwitchAccount,
   onForceSync,
+  onInspectDrive,
   authUser,
+  needsDriveAuth,
   onGoogleSignIn,
   onGoogleSignOut,
 }) => {
@@ -49,10 +51,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [emailInput, setEmailInput] = useState('');
   const [usernameInput, setUsernameInput] = useState('');
   const [isCreatingNew, setIsCreatingNew] = useState(false);
-  const [syncStatusMsg, setSyncStatusMsg] = useState<string | null>(null);
 
   const savedAccounts = getSavedAccounts();
   const currentEmail = (stats.email || 'Beauparlant224@gmail.com').toLowerCase();
+  const totalCompletedLessons = Object.values(stats.completedLessonsByLang || {}).reduce<number>(
+    (sum, list) => sum + (Array.isArray(list) ? list.length : 0),
+    0
+  );
 
   const handleConnect = (emailToUse: string, nameToUse?: string) => {
     if (!emailToUse.trim()) return;
@@ -61,11 +66,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     onClose();
   };
 
-  const handleManualSync = () => {
+  const handleManualSync = async () => {
     sounds.playTap();
-    onForceSync();
-    setSyncStatusMsg('Progression synchronisée et sauvegardée avec succès ! ☁️');
-    setTimeout(() => setSyncStatusMsg(null), 3000);
+    onClose();
+    await onForceSync();
   };
 
   const handleGoogle = async () => {
@@ -78,7 +82,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       onClose();
     } catch (err: any) {
       const msg = String(err?.message || err || '');
-      // Annulation volontaire par l'utilisateur : pas d'erreur à afficher
       if (!/cancel|dismiss|closed|annul/i.test(msg)) {
         setGoogleError(msg || 'Connexion Google impossible.');
       }
@@ -110,39 +113,38 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-sm font-black text-white">Connexion & Profil</h2>
+              <h2 className="text-sm font-black text-white">Compte & Google Drive</h2>
               <p className="text-[11px] text-emerald-400 font-semibold">
-                Sauvegarde automatique active
+                {authUser && !needsDriveAuth
+                  ? 'Google Drive connecté'
+                  : authUser
+                  ? 'Reconnexion Google Drive requise'
+                  : 'Sauvegarde locale active'}
               </p>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={() => {
               sounds.playTap();
               onClose();
             }}
-            className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-400 hover:text-white transition"
+            className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-400 hover:text-white transition cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Sync Toast */}
-        {syncStatusMsg && (
-          <div className="bg-emerald-500/20 border-b border-emerald-500/30 px-4 py-2 text-xs text-emerald-300 font-semibold text-center animate-in fade-in">
-            {syncStatusMsg}
-          </div>
-        )}
-
         <div className="p-4 space-y-4 overflow-y-auto flex-1">
           <VoiceManager defaultLanguage={stats.selectedLanguage} />
+
           {/* Active Profile Card */}
           <div className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3">
             <div className="text-[10px] uppercase font-black text-slate-400 tracking-wider flex items-center justify-between">
-              <span>Compte actuellement actif</span>
+              <span>Profil actif</span>
               <span className="text-emerald-400 font-bold flex items-center gap-1">
-                <Check className="w-3 h-3" /> Enregistrement continu
+                <Check className="w-3 h-3" /> Cache local actif
               </span>
             </div>
 
@@ -150,12 +152,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               <img
                 src={stats.avatar}
                 alt={stats.username}
+                referrerPolicy="no-referrer"
                 className="w-12 h-12 rounded-full border-2 border-emerald-400 ring-2 ring-emerald-400/20 object-cover"
               />
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <h3 className="text-sm font-black text-white truncate">{stats.username}</h3>
-                </div>
+                <h3 className="text-sm font-black text-white truncate">{stats.username}</h3>
                 <div className="text-xs text-slate-400 flex items-center gap-1 mt-0.5 truncate">
                   <Mail className="w-3 h-3 shrink-0" />
                   <span className="truncate">{stats.email || 'Beauparlant224@gmail.com'}</span>
@@ -182,13 +183,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               <div className="p-2 rounded-xl bg-slate-900">
                 <div className="text-xs font-black text-emerald-400 flex items-center justify-center gap-1 tabular-nums">
                   <Trophy className="w-3 h-3" />
-                  <span>{stats.totalCompletedLessons}</span>
+                  <span>{totalCompletedLessons}</span>
                 </div>
                 <span className="text-[10px] text-slate-400">Leçons</span>
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-1">
+            <div className="flex items-center justify-between pt-1 gap-2 flex-wrap">
               <span className="text-[10px] text-slate-400 flex items-center gap-1">
                 <Clock className="w-3 h-3" />
                 Dernière synchro : {formatLastActive(stats.lastSyncTimestamp)}
@@ -196,18 +197,19 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
               <button
                 id="modal-force-sync-btn"
-                onClick={handleManualSync}
-                className="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1 transition active:scale-95"
+                type="button"
+                onClick={() => void handleManualSync()}
+                className="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1 transition active:scale-95 cursor-pointer"
               >
                 <RefreshCw className="w-3 h-3 text-emerald-400" />
-                <span>Sauvegarder</span>
+                <span>Sauvegarder sur Drive</span>
               </button>
             </div>
           </div>
 
-          {/* Google account sync */}
-          <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-2.5">
-            {authUser ? (
+          {/* Google Drive Account Section */}
+          <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-3">
+            {authUser && !needsDriveAuth ? (
               <>
                 <div className="flex items-center gap-2.5">
                   {authUser.picture ? (
@@ -225,42 +227,55 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-black text-white truncate">{authUser.name}</div>
                     <div className="text-[10px] text-emerald-400 font-bold flex items-center gap-1 truncate">
-                      <Check className="w-3 h-3 shrink-0" />
-                      <span className="truncate">Synchronisé avec Google • {authUser.email}</span>
+                      <Cloud className="w-3 h-3 shrink-0" />
+                      <span className="truncate">Google Drive actif · {authUser.email}</span>
                     </div>
                   </div>
                 </div>
-                <button
-                  onClick={handleGoogleLogout}
-                  className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Se déconnecter de Google</span>
-                </button>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {onInspectDrive && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sounds.playTap();
+                        onClose();
+                        void onInspectDrive();
+                      }}
+                      className="min-h-[38px] py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                    >
+                      <DownloadCloud className="w-3.5 h-3.5" />
+                      <span>Vérifier Drive</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleGoogleLogout()}
+                    className="min-h-[38px] py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Déconnecter</span>
+                  </button>
+                </div>
               </>
             ) : (
               <>
-                <p className="text-[11px] text-slate-400">
-                  Connectez-vous avec Google pour sauvegarder votre progression dans le cloud et la retrouver sur tous vos appareils.
-                </p>
-                <button
+                <div className="flex items-start gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shrink-0">
+                    <Cloud className="w-4 h-4" />
+                  </div>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    {authUser
+                      ? `Session rechargée pour ${authUser.email}. Reconnectez votre compte Google pour sauvegarder et restaurer votre progression dans Google Drive.`
+                      : 'Connectez-vous avec votre compte Google pour sauvegarder votre progression directement dans votre espace privé Google Drive.'}
+                  </p>
+                </div>
+                <GoogleSignInButton
                   id="google-sign-in-btn"
-                  onClick={handleGoogle}
-                  disabled={googleLoading}
-                  className="w-full py-2.5 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-900 font-black text-xs flex items-center justify-center gap-2 shadow-md active:scale-95 transition"
-                >
-                  {googleLoading ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <svg viewBox="0 0 48 48" className="w-4 h-4" aria-hidden="true">
-                      <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z" />
-                      <path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.4-4.1 7-10.1 7-17.6z" />
-                      <path fill="#FBBC05" d="M10.5 28.7c-.5-1.4-.8-3-.8-4.7s.3-3.2.8-4.7l-7.9-6.1C.9 16.4 0 20.1 0 24s.9 7.6 2.6 10.8l7.9-6.1z" />
-                      <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.300 2.3-6.3 0-11.6-4.1-13.500-9.800l-7.900 6.100C6.500 42.600 14.600 48 24 48z" />
-                    </svg>
-                  )}
-                  <span>{googleLoading ? 'Connexion en cours…' : 'Continuer avec Google'}</span>
-                </button>
+                  onClick={() => void handleGoogle()}
+                  loading={googleLoading}
+                  label={authUser ? 'Reconnecter Google Drive' : 'Continuer avec Google'}
+                />
                 {googleError && (
                   <p className="text-[11px] text-rose-400 font-semibold">{googleError}</p>
                 )}
@@ -268,22 +283,22 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             )}
           </div>
 
-          {/* Reconnect / Switch Account Section */}
+          {/* Local Profile Switcher */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h4 className="text-xs font-black text-slate-300 flex items-center gap-1.5">
                 <LogIn className="w-3.5 h-3.5 text-cyan-400" />
-                <span>Se Reconnecter ou Changer de Compte</span>
+                <span>Profils sur cet appareil</span>
               </h4>
               <button
+                type="button"
                 onClick={() => setIsCreatingNew(!isCreatingNew)}
-                className="text-[11px] text-cyan-400 hover:text-cyan-300 font-bold transition flex items-center gap-1"
+                className="text-[11px] text-cyan-400 hover:text-cyan-300 font-bold transition flex items-center gap-1 cursor-pointer"
               >
-                {isCreatingNew ? 'Voir comptes enregistrés' : '+ Nouveau compte'}
+                {isCreatingNew ? 'Voir profils locaux' : '+ Nouveau profil'}
               </button>
             </div>
 
-            {/* If creating / entering new email */}
             {isCreatingNew ? (
               <form
                 onSubmit={(e) => {
@@ -293,7 +308,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-3"
               >
                 <p className="text-[11px] text-slate-400">
-                  Saisissez votre adresse courriel pour vous reconnecter à votre progression enregistrée ou pour démarrer un nouveau profil :
+                  Saisissez une adresse courriel pour basculer vers un profil local sur cet appareil :
                 </p>
 
                 <div className="space-y-2">
@@ -321,18 +336,15 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   </div>
                 </div>
 
-                <div className="flex gap-2">
-                  <button
-                    type="submit"
-                    className="flex-1 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-md shadow-cyan-500/20 active:scale-95 transition"
-                  >
-                    <LogIn className="w-3.5 h-3.5" />
-                    <span>Se connecter & Charger la progression</span>
-                  </button>
-                </div>
+                <button
+                  type="submit"
+                  className="w-full py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-md shadow-cyan-500/20 active:scale-95 transition cursor-pointer"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Charger ce profil</span>
+                </button>
               </form>
             ) : (
-              /* Saved Accounts List on this Device */
               <div className="space-y-2">
                 {savedAccounts.length > 0 ? (
                   savedAccounts.map((acc) => {
@@ -351,28 +363,28 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           <img
                             src={acc.avatar}
                             alt={acc.username}
+                            referrerPolicy="no-referrer"
                             className="w-9 h-9 rounded-full object-cover border border-slate-700 shrink-0"
                           />
                           <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-xs font-bold text-white truncate">
-                                {acc.username}
-                              </span>
-                            </div>
+                            <span className="text-xs font-bold text-white truncate block">
+                              {acc.username}
+                            </span>
                             <div className="text-[10px] text-slate-400 truncate">
-                              {acc.email} • {acc.xp} XP • {acc.totalCompletedLessons} leçons
+                              {acc.email} · {acc.xp} XP · {acc.totalCompletedLessons} leçons
                             </div>
                           </div>
                         </div>
 
                         {isCurrent ? (
                           <span className="text-[10px] px-2.5 py-1 rounded-xl bg-emerald-500/20 text-emerald-300 font-black shrink-0 flex items-center gap-1">
-                            <Check className="w-3 h-3" /> Connecté
+                            <Check className="w-3 h-3" /> Actif
                           </span>
                         ) : (
                           <button
+                            type="button"
                             onClick={() => handleConnect(acc.email, acc.username)}
-                            className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-cyan-500 hover:text-slate-950 text-slate-200 text-xs font-bold shrink-0 transition active:scale-95 flex items-center gap-1"
+                            className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-cyan-500 hover:text-slate-950 text-slate-200 text-xs font-bold shrink-0 transition active:scale-95 flex items-center gap-1 cursor-pointer"
                           >
                             <span>Charger</span>
                             <ArrowRight className="w-3 h-3" />
@@ -383,7 +395,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   })
                 ) : (
                   <div className="p-3 text-center rounded-2xl bg-slate-950/40 border border-slate-800 text-xs text-slate-400">
-                    Votre progression actuelle est sauvegardée en permanence sur cet appareil.
+                    Votre progression est mise en cache localement en permanence.
                   </div>
                 )}
               </div>
@@ -393,13 +405,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
         {/* Footer */}
         <div className="p-3.5 bg-slate-950 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
-          <span>Toutes les données sont conservées automatiquement.</span>
+          <span>Sauvegarde Google Drive privée (AppData).</span>
           <button
+            type="button"
             onClick={() => {
               sounds.playTap();
               onClose();
             }}
-            className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold"
+            className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold cursor-pointer"
           >
             Fermer
           </button>

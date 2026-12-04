@@ -668,7 +668,7 @@ export const DictationPracticeModal: React.FC<DictationPracticeModalProps> = ({
       sounds.playCorrect();
       setScore((s) => s + 1);
       if (!hadExactAccents) {
-        setAccentNotice(`Bonne réponse ! N'oubliez pas les accents écrits : "${currentItem.expectedText}"`);
+        setAccentNotice(`Variante acceptée ! Orthographe exacte : "${currentItem.expectedText}"`);
       } else {
         setAccentNotice(null);
       }
@@ -704,7 +704,7 @@ export const DictationPracticeModal: React.FC<DictationPracticeModalProps> = ({
         spread: 80,
         origin: { y: 0.6 },
       });
-      onAwardXp(score * 12 + 25);
+      onAwardXp(Math.max(5, score * 3 + 4));
       onAwardGems(15);
     }
   };
@@ -760,7 +760,7 @@ export const DictationPracticeModal: React.FC<DictationPracticeModalProps> = ({
             <div className="grid grid-cols-2 gap-3 max-w-xs mx-auto">
               <div className="p-3 bg-slate-900 border border-slate-800 rounded-2xl">
                 <span className="text-[10px] text-slate-400 font-bold block">XP GAGNÉS</span>
-                <span className="text-xl font-black text-amber-400 tabular-nums">+{score * 12 + 25} XP</span>
+                <span className="text-xl font-black text-amber-400 tabular-nums">+{Math.max(5, score * 3 + 4)} XP</span>
               </div>
               <div className="p-3 bg-slate-900 border border-slate-800 rounded-2xl">
                 <span className="text-[10px] text-slate-400 font-bold block">PRÉCISION</span>

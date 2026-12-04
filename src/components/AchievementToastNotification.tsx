@@ -38,7 +38,7 @@ export const AchievementToastNotification: React.FC<AchievementToastNotification
             {achievement.title}
           </h4>
           <span className="text-[10px] text-amber-300 font-bold tabular-nums">
-            Palier {achievement.tier} · +{achievement.rewardXp || 80} XP
+            Palier {achievement.tier} · +{achievement.rewardXp || 25} XP
           </span>
         </div>
       </div>

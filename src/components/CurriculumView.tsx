@@ -7,7 +7,6 @@ import {
   BookOpen,
   Headphones,
   Zap,
-  Target,
   Crown,
   Unlock,
   Layers,
@@ -78,10 +77,6 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
   const [showQuickVocabQuiz, setShowQuickVocabQuiz] = useState<boolean>(false);
   const [lockedModalUnit, setLockedModalUnit] = useState<Unit | null>(null);
   const [unlockedCelebration, setUnlockedCelebration] = useState<string | null>(null);
-
-  const dailyGoal = stats.dailyXpGoal || 50;
-  const dailyProgress = Math.min(dailyGoal, stats.dailyXpProgress || 0);
-  const dailyPercent = Math.round((dailyProgress / dailyGoal) * 100);
 
   const filteredUnits =
     activeCategoryFilter === 'all'
@@ -163,7 +158,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
 
               <div className="flex items-center gap-2 text-xs text-slate-300 font-medium">
                 <Compass className="w-4 h-4 text-indigo-400 shrink-0" />
-                <span>A1 Découverte à B2 Avancé</span>
+                <span>A1 Découverte à C2 Maîtrise</span>
               </div>
             </div>
 
@@ -600,56 +595,6 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
 
         {/* RIGHT COLUMN: Study Companion Deck */}
         <aside className="mt-6 lg:mt-0 lg:col-span-4 space-y-5">
-          {/* Daily Goal Gauge */}
-          <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Target className="w-4 h-4 text-emerald-400" />
-                <h3 className="text-xs font-bold text-slate-200">Objectif quotidien</h3>
-              </div>
-              <span className="text-xs font-bold text-emerald-400 tabular-nums">
-                {dailyPercent}%
-              </span>
-            </div>
-
-            <div className="flex items-center gap-4">
-              <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
-                <svg className="w-16 h-16 -rotate-90" viewBox="0 0 36 36">
-                  <path
-                    className="text-slate-800"
-                    strokeWidth="3.5"
-                    stroke="currentColor"
-                    fill="none"
-                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                  />
-                  <path
-                    className="text-emerald-500 transition-all duration-500"
-                    strokeDasharray={`${dailyPercent}, 100`}
-                    strokeWidth="3.5"
-                    strokeLinecap="round"
-                    stroke="currentColor"
-                    fill="none"
-                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                  />
-                </svg>
-                <span className="absolute text-xs font-bold text-white tabular-nums">
-                  {dailyProgress}
-                </span>
-              </div>
-
-              <div className="space-y-1">
-                <span className="text-xs font-bold text-white block tabular-nums">
-                  {dailyProgress >= dailyGoal
-                    ? "Objectif atteint aujourd'hui !"
-                    : `Encore ${dailyGoal - dailyProgress} XP aujourd'hui`}
-                </span>
-                <span className="text-xs text-slate-400 block leading-snug">
-                  Quelques minutes chaque jour suffisent pour ancrer vos acquis.
-                </span>
-              </div>
-            </div>
-          </div>
-
           {/* SRS Vocabulary Vault */}
           <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
             <div className="flex items-center justify-between">

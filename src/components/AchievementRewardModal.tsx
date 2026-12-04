@@ -66,7 +66,7 @@ export const AchievementRewardModal: React.FC<AchievementRewardModalProps> = ({
     }
   };
 
-  const xp = achievement.rewardXp || 80;
+  const xp = achievement.rewardXp || 25;
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 kigo-modal-safe-top overflow-y-auto animate-in fade-in duration-200">

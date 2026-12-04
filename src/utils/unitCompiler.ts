@@ -46,6 +46,7 @@ export function compileLanguageUnits(langId: SupportedLanguageId, rawUnits: Unit
 
       return {
         ...lesson,
+        xpReward: Math.max(8, Math.min(24, Math.round((lesson.xpReward || 25) * 0.35))),
         exercises: nextExercises,
       };
     });
@@ -67,20 +68,21 @@ export function compileLanguageUnits(langId: SupportedLanguageId, rawUnits: Unit
 
       const sampled = buildMixedRecapExercises(seenExercisesPool, recapCount);
       if (sampled.length > 0) {
-        const half = Math.ceil(sampled.length / 2);
-        const partA = sampled.slice(0, half);
-        const partB = sampled.slice(half);
+        const chunkSize = Math.ceil(sampled.length / 3);
+        const partA = sampled.slice(0, chunkSize);
+        const partB = sampled.slice(chunkSize, chunkSize * 2);
+        const partC = sampled.slice(chunkSize * 2);
         const recapUnitId = `${langId}-recap-unit-${recapCount}`;
 
         const recapLessons: Lesson[] = [
           {
             id: `${recapUnitId}-l1`,
             unitId: recapUnitId,
-            title: `Récapitulatif Mixte ${recapCode} (Défis & Dictées)`,
-            description: 'Mélange de défis, choix multiples et dictées déjà vus.',
+            title: `Récapitulatif Mixte ${recapCode} (Lecture & Défis)`,
+            description: 'Mélange de compréhension écrite, choix multiples et grammaire déjà vus.',
             icon: 'Sparkles',
-            xpReward: 45,
-            gemReward: 20,
+            xpReward: 18,
+            gemReward: 10,
             isChest: true,
             exercises: partA.map((ex, i) => ({ ...ex, id: `${recapUnitId}-a-${i}` })),
           },
@@ -90,12 +92,25 @@ export function compileLanguageUnits(langId: SupportedLanguageId, rawUnits: Unit
           recapLessons.push({
             id: `${recapUnitId}-l2`,
             unitId: recapUnitId,
-            title: `Épreuve Orale & Synthèse ${recapCode}`,
-            description: 'Mélange de tests vocaux et révision active.',
-            icon: 'Mic',
-            xpReward: 50,
-            gemReward: 25,
+            title: `Récapitulatif Dictée & Écoute ${recapCode}`,
+            description: 'Dictées guidées, écoute active et associations de vocabulaire.',
+            icon: 'Headphones',
+            xpReward: 20,
+            gemReward: 12,
             exercises: partB.map((ex, i) => ({ ...ex, id: `${recapUnitId}-b-${i}` })),
+          });
+        }
+
+        if (partC.length > 0) {
+          recapLessons.push({
+            id: `${recapUnitId}-l3`,
+            unitId: recapUnitId,
+            title: `Épreuve Orale & Synthèse ${recapCode}`,
+            description: 'Mélange de tests vocaux et restitution complète.',
+            icon: 'Mic',
+            xpReward: 22,
+            gemReward: 14,
+            exercises: partC.map((ex, i) => ({ ...ex, id: `${recapUnitId}-c-${i}` })),
           });
         }
 
@@ -105,7 +120,7 @@ export function compileLanguageUnits(langId: SupportedLanguageId, rawUnits: Unit
           unitCode: recapCode,
           isRecapUnit: true,
           title: `Récapitulatif d'apprentissage ${majorIndex}`,
-          description: `Consolidation globale : un mélange complet des défis, dictées et tests vocaux pratiqués jusqu'ici.`,
+          description: `Consolidation globale : un mélange complet des défis, lectures, dictées et tests vocaux pratiqués jusqu'ici.`,
           badge: '👑',
           color: 'amber',
           category: rawUnit.category,
@@ -115,17 +130,17 @@ export function compileLanguageUnits(langId: SupportedLanguageId, rawUnits: Unit
           unlockCostGems: 0,
           guidebook: {
             title: `Récapitulatif ${recapCode} : Consolidation active`,
-            summary: `Ce module rassemble automatiquement des questions variées (compréhension, dictée, expression orale) issues de vos unités précédentes pour renforcer votre mémoire à long terme.`,
+            summary: `Ce module rassemble automatiquement des questions variées (lecture, dictée, grammaire, expression orale) issues de vos unités précédentes pour renforcer votre mémoire à long terme.`,
             keyPhrases: sampled
               .filter((e) => e.promptAudioText && e.translation)
-              .slice(0, 4)
+              .slice(0, 5)
               .map((e) => ({
                 phrase: e.promptAudioText || '',
                 translation: e.translation || '',
                 audioText: e.promptAudioText,
               })),
             grammarNotes: [
-              'Alternance entre écoute active, remise en ordre et test vocal.',
+              'Alternance entre lecture, écoute active, dictée, remise en ordre et test vocal.',
               'Réussir ce récapitulatif renforce votre maîtrise sur l’ensemble des unités précédentes.',
             ],
           },
@@ -149,7 +164,7 @@ export function compileLanguageUnits(langId: SupportedLanguageId, rawUnits: Unit
         unitCode: recapCode,
         isRecapUnit: true,
         title: `Récapitulatif d'apprentissage ${majorIndex}`,
-        description: `Bilan général : un mélange varié de tous les défis, dictées et expressions étudiés jusqu'ici.`,
+        description: `Bilan général : un mélange varié de tous les défis, lectures, dictées et expressions étudiés jusqu'ici.`,
         badge: '👑',
         color: 'amber',
         category: rawUnit.category,
@@ -164,8 +179,8 @@ export function compileLanguageUnits(langId: SupportedLanguageId, rawUnits: Unit
             title: `Grand Récapitulatif ${recapCode}`,
             description: 'Mélange multi-défis des leçons précédentes.',
             icon: 'Sparkles',
-            xpReward: 50,
-            gemReward: 25,
+            xpReward: 22,
+            gemReward: 10,
             isChest: true,
             exercises: sampled.map((ex, i) => ({ ...ex, id: `${recapUnitId}-f-${i}` })),
           },
@@ -200,5 +215,5 @@ function buildMixedRecapExercises(pool: Exercise[], seed: number): Exercise[] {
     .sort((a, b) => a.score - b.score)
     .map((item) => item.ex);
 
-  return byOrder.slice(0, Math.min(8, byOrder.length));
+  return byOrder.slice(0, Math.min(16, byOrder.length));
 }

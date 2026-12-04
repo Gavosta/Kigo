@@ -17,16 +17,21 @@ import {
 import { calculateLevelInfo } from './levels';
 import { createInitialWeeklyState, syncWeeklyState } from './weeklyChallenges';
 import { synthesizeInitialHistory } from './lessonHistory';
-import { API_BASE_URL } from './api';
-import { getAuthToken, clearAuthSession } from './googleAuth';
+import { getGoogleDriveAccessToken } from './googleAuth';
+import {
+  inspectGoogleDriveSave,
+  writeSaveToGoogleDrive,
+  deleteGoogleDriveSave,
+  DriveInspectResult,
+  DriveWriteResult,
+  DriveDeleteResult,
+} from './googleDriveSync';
 import { getInAppVoiceSettings, setInAppVoiceSettings, InAppVoiceSettings } from './audio';
 
 export const STORAGE_KEY = 'kigo_app_state_v3';
 export const ACCOUNT_PREFIX_V4 = 'kigo_account_v4_';
 export const ACTIVE_EMAIL_KEY = 'kigo_active_email_v4';
 export const ACCOUNTS_INDEX_KEY = 'kigo_accounts_list_v2';
-export const DEVICE_ID_KEY = 'kigo_device_id_v1';
-export const DEVICE_TOKEN_KEY = 'kigo_device_token_v1';
 export const DEFAULT_USER_EMAIL = 'Beauparlant224@gmail.com';
 export const DEFAULT_USERNAME = 'Beauparlant';
 
@@ -78,7 +83,7 @@ export const createDefaultStats = (email = DEFAULT_USER_EMAIL, username = DEFAUL
     'es-u1', 'en-u1', 'fr-u1', 'ja-u1', 'it-u1', 'de-u1',
     'pt-u1', 'zh-u1', 'ar-u1', 'ru-u1', 'ko-u1', 'nl-u1',
   ],
-  syncStatus: 'synced',
+  syncStatus: 'saved_locally',
   lastSyncTimestamp: Date.now(),
   completedLessonsByLang: {},
   dailyXpGoal: 50,
@@ -91,167 +96,66 @@ export const createDefaultStats = (email = DEFAULT_USER_EMAIL, username = DEFAUL
   aiChatsCount: 0,
 });
 
-function getOrCreateDeviceId(): string {
-  if (typeof window === 'undefined') return 'server-device';
-  try {
-    let id = localStorage.getItem(DEVICE_ID_KEY);
-    if (!id) {
-      id =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID()
-          : `kigo-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-      localStorage.setItem(DEVICE_ID_KEY, id);
-    }
-    return id;
-  } catch {
-    return `kigo-fallback-${Date.now()}`;
-  }
-}
-
-async function ensureSyncToken(email: string): Promise<string | null> {
-  if (typeof window === 'undefined') return null;
-
-  // 1. Prefer Google OAuth signed session token if present
-  const googleToken = getAuthToken();
-  if (googleToken) return googleToken;
-
-  const cleanEmail = (email || DEFAULT_USER_EMAIL).trim().toLowerCase();
-
-  // 2. Reuse cached device session token for this email
-  try {
-    const raw = localStorage.getItem(DEVICE_TOKEN_KEY);
-    if (raw) {
-      const cached = JSON.parse(raw) as { email: string; token: string; savedAt: number };
-      if (cached?.email === cleanEmail && cached?.token && Date.now() - cached.savedAt < 20 * 24 * 3600 * 1000) {
-        return cached.token;
-      }
-    }
-  } catch {}
-
-  // 3. Request signed device session token from backend SQLite server
-  try {
-    const res = await fetch(`${API_BASE_URL}/api/auth/device`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: cleanEmail,
-        deviceId: getOrCreateDeviceId(),
-      }),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (data?.success && data?.token) {
-      try {
-        localStorage.setItem(
-          DEVICE_TOKEN_KEY,
-          JSON.stringify({ email: cleanEmail, token: data.token, savedAt: Date.now() })
-        );
-      } catch {}
-      return data.token as string;
-    }
-  } catch {
-    // Offline mode: localStorage keeps full data safely
-  }
-  return null;
-}
-
-let dbSyncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-
 /**
- * Synchronizes user progress with the server SQLite database (POST /api/progress/sync).
+ * Inspects the user's save file in Google Drive AppData (read-only).
  */
-export async function syncProgressWithDatabase(
-  session: FullUserSession,
-  keepalive = false
-): Promise<boolean> {
-  if (typeof window === 'undefined') return false;
-
-  const email = session.stats?.email || DEFAULT_USER_EMAIL;
-  const token = await ensureSyncToken(email);
-  if (!token) return false;
-
-  const payloadToSync: FullUserSession = {
-    ...session,
-    lessonHistory: (session.lessonHistory || []).slice(0, 250),
-    voiceSettings: session.voiceSettings || getInAppVoiceSettings(),
-  };
-
-  try {
-    const res = await fetch(`${API_BASE_URL}/api/progress/sync`, {
-      method: 'POST',
-      keepalive,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(payloadToSync),
-    });
-
-    if (res.status === 401) {
-      clearAuthSession();
-      try {
-        localStorage.removeItem(DEVICE_TOKEN_KEY);
-      } catch {}
-      return false;
-    }
-    if (res.ok) {
-      const data = await res.json();
-      return Boolean(data.success);
-    }
-  } catch (err) {
-    console.warn('Database background sync not available (running local mode):', err);
+export async function inspectProgressFromGoogleDrive(
+  explicitAccessToken?: string | null
+): Promise<DriveInspectResult> {
+  if (typeof window === 'undefined') {
+    return { fileId: null, session: null };
   }
-  return false;
-}
-
-export async function syncNowWithDatabase(
-  session: FullUserSession,
-  keepalive = false
-): Promise<boolean> {
-  return syncProgressWithDatabase(session, keepalive);
+  const token = explicitAccessToken ?? getGoogleDriveAccessToken();
+  if (!token) {
+    return { fileId: null, session: null, needsAuth: true };
+  }
+  const res = await inspectGoogleDriveSave(token);
+  if (res.session) {
+    res.session = sanitizeLoadedAccount(res.session, res.session.stats?.email || DEFAULT_USER_EMAIL);
+    if (res.session.voiceSettings) {
+      setInAppVoiceSettings(res.session.voiceSettings);
+    }
+  }
+  return res;
 }
 
 /**
- * Retrieves the latest progress of the account from the SQLite database (GET /api/progress/me).
+ * Writes/updates the user's save file in Google Drive AppData (only called after explicit user confirmation).
  */
-export async function fetchProgressFromDatabase(email?: string): Promise<FullUserSession | null> {
-  if (typeof window === 'undefined') return null;
-
-  const targetEmail = email || DEFAULT_USER_EMAIL;
-  const token = await ensureSyncToken(targetEmail);
-  if (!token) return null;
-
-  try {
-    const res = await fetch(`${API_BASE_URL}/api/progress/me`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-
-    if (res.status === 401) {
-      clearAuthSession();
-      try {
-        localStorage.removeItem(DEVICE_TOKEN_KEY);
-      } catch {}
-      return null;
-    }
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && json.data) {
-        const data = json.data as FullUserSession;
-        if (data.voiceSettings) {
-          setInAppVoiceSettings(data.voiceSettings);
-        }
-        return data;
-      }
-    }
-  } catch (err) {
-    console.warn('Error fetching progress from database:', err);
+export async function syncProgressWithGoogleDrive(
+  session: FullUserSession,
+  knownFileId?: string | null,
+  explicitAccessToken?: string | null
+): Promise<DriveWriteResult> {
+  if (typeof window === 'undefined') {
+    return { ok: false, error: 'Environnement navigateur requis.' };
   }
-  return null;
+  const token = explicitAccessToken ?? getGoogleDriveAccessToken();
+  if (!token) {
+    return { ok: false, needsAuth: true };
+  }
+  return writeSaveToGoogleDrive(token, session, knownFileId);
 }
 
 /**
- * Saves all user progress into one compact versioned store per account,
- * updates the accounts index, and schedules SQLite sync.
+ * Deletes the user's save file in Google Drive AppData (only called after explicit user confirmation).
+ */
+export async function deleteCloudSaveInGoogleDrive(
+  explicitAccessToken?: string | null
+): Promise<DriveDeleteResult> {
+  if (typeof window === 'undefined') {
+    return { ok: false };
+  }
+  const token = explicitAccessToken ?? getGoogleDriveAccessToken();
+  if (!token) {
+    return { ok: false, needsAuth: true };
+  }
+  return deleteGoogleDriveSave(token);
+}
+
+/**
+ * Saves user progress in the fast local device cache and updates the local accounts index.
+ * Cloud writes to Google Drive are explicitly confirmed by the user.
  */
 export function saveUserProgress(session: FullUserSession): void {
   if (typeof window === 'undefined') return;
@@ -273,13 +177,8 @@ export function saveUserProgress(session: FullUserSession): void {
     localStorage.setItem(accountKeyV4, JSON.stringify(accountPayload));
 
     updateAccountsIndex(session.stats, session.completedLessonIds);
-
-    if (dbSyncDebounceTimer) clearTimeout(dbSyncDebounceTimer);
-    dbSyncDebounceTimer = setTimeout(() => {
-      void syncProgressWithDatabase(accountPayload);
-    }, 800);
   } catch (err) {
-    console.error('Error saving user progress:', err);
+    console.error('Error saving user progress locally:', err);
   }
 }
 
@@ -333,21 +232,21 @@ export function getSavedAccounts(): SavedAccountSummary[] {
   return [];
 }
 
-function sanitizeLoadedAccount(parsed: any, activeEmail: string): FullUserSession {
+export function sanitizeLoadedAccount(parsed: any, activeEmail: string): FullUserSession {
   const st: UserStats = {
-    ...createDefaultStats(parsed.stats.email || activeEmail, parsed.stats.username),
-    ...parsed.stats,
-    level: calculateLevelInfo(parsed.stats.xp || 0).level,
+    ...createDefaultStats(parsed?.stats?.email || activeEmail, parsed?.stats?.username),
+    ...(parsed?.stats || {}),
+    level: calculateLevelInfo(parsed?.stats?.xp || 0).level,
   };
 
   const currentLang = st.selectedLanguage || 'es';
-  const langCompleted = st.completedLessonsByLang?.[currentLang] || parsed.completedLessonIds || [];
+  const langCompleted = st.completedLessonsByLang?.[currentLang] || parsed?.completedLessonIds || [];
   const loadedHistory =
-    Array.isArray(parsed.lessonHistory) && parsed.lessonHistory.length > 0
+    Array.isArray(parsed?.lessonHistory) && parsed.lessonHistory.length > 0
       ? parsed.lessonHistory
       : synthesizeInitialHistory(langCompleted, currentLang);
 
-  if (parsed.voiceSettings) {
+  if (parsed?.voiceSettings) {
     setInAppVoiceSettings(parsed.voiceSettings);
   }
 
@@ -355,27 +254,27 @@ function sanitizeLoadedAccount(parsed: any, activeEmail: string): FullUserSessio
     stats: st,
     completedLessonIds: langCompleted,
     vocabularyCards:
-      Array.isArray(parsed.vocabularyCards) && parsed.vocabularyCards.length > 0
+      Array.isArray(parsed?.vocabularyCards) && parsed.vocabularyCards.length > 0
         ? parsed.vocabularyCards
         : INITIAL_VOCABULARY_CARDS,
-    quests: Array.isArray(parsed.quests) && parsed.quests.length > 0 ? parsed.quests : INITIAL_DAILY_QUESTS,
+    quests: Array.isArray(parsed?.quests) && parsed.quests.length > 0 ? parsed.quests : INITIAL_DAILY_QUESTS,
     achievements:
-      Array.isArray(parsed.achievements) && parsed.achievements.length > 0
+      Array.isArray(parsed?.achievements) && parsed.achievements.length > 0
         ? parsed.achievements
         : INITIAL_ACHIEVEMENTS,
     leaderboard:
-      Array.isArray(parsed.leaderboard) && parsed.leaderboard.length > 0
+      Array.isArray(parsed?.leaderboard) && parsed.leaderboard.length > 0
         ? parsed.leaderboard
         : INITIAL_LEADERBOARD,
-    hasClaimedMysteryChest: Boolean(parsed.hasClaimedMysteryChest),
-    weeklyChallenges: syncWeeklyState(parsed.weeklyChallenges),
+    hasClaimedMysteryChest: Boolean(parsed?.hasClaimedMysteryChest),
+    weeklyChallenges: syncWeeklyState(parsed?.weeklyChallenges),
     lessonHistory: loadedHistory,
-    voiceSettings: parsed.voiceSettings || getInAppVoiceSettings(),
+    voiceSettings: parsed?.voiceSettings || getInAppVoiceSettings(),
   };
 }
 
 /**
- * Loads a user session from consolidated v4 storage, migrating legacy v3 keys seamlessly if present.
+ * Loads a user session from consolidated v4 local storage, migrating legacy v3 keys seamlessly if present.
  */
 export function loadUserProgress(targetEmail?: string): FullUserSession {
   const fallbackEmail = targetEmail || DEFAULT_USER_EMAIL;

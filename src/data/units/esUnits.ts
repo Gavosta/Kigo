@@ -478,7 +478,7 @@ export const ES_UNITS: Unit[] = [
             question: 'Comment dit-on "Je suis entièrement d\'accord" ?',
             translation: 'Je suis entièrement d\'accord',
             options: ['Estoy totalmente de acuerdo', 'No me importa', 'Tal vez mañana', 'Es imposible'],
-            correctAnswer: 'Estoy totalement de acuerdo',
+            correctAnswer: 'Estoy totalmente de acuerdo',
             promptAudioText: 'Estoy totalmente de acuerdo',
           },
         ],

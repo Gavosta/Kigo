@@ -40,7 +40,7 @@ export const VocabularyVaultModal: React.FC<VocabularyVaultModalProps> = ({
 
     if (level === 'maitrise') {
       sounds.playCorrect();
-      onAwardXp(5);
+      onAwardXp(2);
     }
 
     setIsFlipped(false);
@@ -170,7 +170,7 @@ export const VocabularyVaultModal: React.FC<VocabularyVaultModalProps> = ({
                   onClick={() => handleRate('maitrise')}
                   className="py-2.5 px-3 rounded-xl bg-emerald-950/40 hover:bg-emerald-900/60 border border-emerald-800/60 text-emerald-300 text-xs font-bold transition active:scale-95"
                 >
-                  Maîtrisé (+5 XP)
+                  Maîtrisé (+2 XP)
                 </button>
               </div>
             </div>

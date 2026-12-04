@@ -79,6 +79,8 @@ export interface Exercise {
   correctAnswer: string | string[];
   explanation?: string;
   contextHint?: string;
+  readingTitle?: string;
+  readingPassage?: string;
   pairs?: { left: string; right: string }[];
   acceptableVariations?: string[];
 }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   X,
   Volume2,
@@ -15,6 +15,7 @@ import {
   Zap,
   Gauge,
   SlidersHorizontal,
+  BookOpen,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { Lesson, Exercise, SupportedLanguageId } from '../types';
@@ -79,6 +80,27 @@ export const LessonModal: React.FC<LessonModalProps> = ({
 
   const currentExercise: Exercise = lesson.exercises[currentIndex];
   const progressPercent = Math.round(((currentIndex) / lesson.exercises.length) * 100);
+
+  const shuffledRightPairs = useMemo(() => {
+    const pairs = currentExercise.pairs || [];
+    if (pairs.length <= 1) return pairs;
+    const arr = [...pairs];
+    let seed = 0;
+    for (let i = 0; i < currentExercise.id.length; i++) {
+      seed = (seed * 31 + currentExercise.id.charCodeAt(i)) >>> 0;
+    }
+    for (let i = arr.length - 1; i > 0; i--) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const j = seed % (i + 1);
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    // Avoid exact identical order when 2+ pairs exist
+    if (arr.every((p, idx) => p.right === pairs[idx].right)) {
+      const first = arr.shift()!;
+      arr.push(first);
+    }
+    return arr;
+  }, [currentExercise.id, currentExercise.pairs]);
 
   // Speech recognition compatibility check
   useEffect(() => {
@@ -168,12 +190,12 @@ export const LessonModal: React.FC<LessonModalProps> = ({
 
   // Pronunciation Evaluation calculation
   const evaluateSpeechAccuracy = (transcript: string, target: string) => {
-    const cleanT = transcript.toLowerCase().trim().replace(/[.,/#!$%^&*;:{}=\-_`~()¿?¡!]/g, '').split(/\s+/);
-    const cleanE = target.toLowerCase().trim().replace(/[.,/#!$%^&*;:{}=\-_`~()¿?¡!]/g, '').split(/\s+/);
+    const cleanT = transcript.toLowerCase().trim().replace(/[.,/#!$%^&*;:{}=\-_`~()¿?¡!]/g, '').split(/\s+/).filter(Boolean);
+    const cleanE = target.toLowerCase().trim().replace(/[.,/#!$%^&*;:{}=\-_`~()¿?¡!]/g, '').split(/\s+/).filter(Boolean);
 
     let matchCount = 0;
     const wordsComparison = cleanE.map((expectedWord) => {
-      const isMatch = cleanT.includes(expectedWord);
+      const isMatch = cleanT.some((spoken) => matchesBaseText(spoken, expectedWord).isMatch);
       if (isMatch) matchCount++;
       return { word: expectedWord, isCorrect: isMatch };
     });
@@ -292,7 +314,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     if (isCorrect) {
       sounds.playCorrect();
       if (!hadExactAccents) {
-        setAccentNotice(`Réponse acceptée ! Forme orthographique rigoureuse : "${expected}"`);
+        setAccentNotice(`Variante acceptée ! Orthographe exacte : "${expected}"`);
       } else {
         setAccentNotice(null);
       }
@@ -495,13 +517,38 @@ export const LessonModal: React.FC<LessonModalProps> = ({
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-400 flex items-center gap-2">
-                  {isDictation ? (
+                  {currentExercise.readingPassage ? (
+                    <>
+                      <BookOpen className="w-4 h-4 text-amber-400" />
+                      <span className="text-amber-400 font-bold">Lecture & Compréhension</span>
+                    </>
+                  ) : currentExercise.type === 'dictation_vocal' ? (
+                    <>
+                      <Mic className="w-4 h-4 text-emerald-400" />
+                      <span className="text-emerald-400 font-bold">Test vocal & Prononciation</span>
+                    </>
+                  ) : isDictation || currentExercise.type === 'listen_pick' ? (
                     <>
                       <Headphones className="w-4 h-4 text-cyan-400" />
-                      <span className="text-cyan-400 font-bold">Atelier d'Écoute & Phonétique</span>
+                      <span className="text-cyan-400 font-bold">
+                        {currentExercise.type === 'dictation_typed'
+                          ? 'Dictée au clavier'
+                          : currentExercise.type === 'dictation_words'
+                          ? 'Dictée par mots'
+                          : 'Écoute & Compréhension'}
+                      </span>
                     </>
+                  ) : currentExercise.type === 'match_pairs' ? (
+                    <>
+                      <Sparkles className="w-4 h-4 text-indigo-400" />
+                      <span className="text-indigo-400 font-bold">Association lexicale</span>
+                    </>
+                  ) : currentExercise.type === 'fill_blank' ? (
+                    <span>Exercice {currentIndex + 1} · Phrase à compléter</span>
+                  ) : currentExercise.type === 'word_order' ? (
+                    <span>Exercice {currentIndex + 1} · Construction de phrase</span>
                   ) : (
-                    <span>Exercice {currentIndex + 1} • Assimilation syntaxique</span>
+                    <span>Exercice {currentIndex + 1} · Défi linguistique</span>
                   )}
                 </span>
 
@@ -512,6 +559,28 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                   </span>
                 )}
               </div>
+
+              {/* Reading Comprehension Passage Card */}
+              {currentExercise.readingPassage && (
+                <div className="p-4 rounded-2xl bg-slate-900/95 border border-slate-800 space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <BookOpen className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span className="text-xs font-bold text-amber-300 truncate">
+                        {currentExercise.readingTitle || 'Texte à lire'}
+                      </span>
+                    </div>
+                    <DualSpeedSpeaker
+                      text={currentExercise.promptAudioText || currentExercise.readingPassage}
+                      languageCode={languageId}
+                      size="sm"
+                    />
+                  </div>
+                  <p className="text-sm sm:text-base leading-relaxed text-slate-100 font-medium">
+                    {currentExercise.readingPassage}
+                  </p>
+                </div>
+              )}
 
               <h3 className="text-xl font-bold text-white tracking-tight leading-snug">
                 {currentExercise.question}
@@ -531,10 +600,20 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                   )}
                 </div>
               )}
+
+              {/* Context Hint */}
+              {currentExercise.contextHint && (
+                <div className="flex items-center gap-2 text-xs text-slate-400">
+                  <Info className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                  <span>{currentExercise.contextHint}</span>
+                </div>
+              )}
             </div>
 
             {/* Studio Audio Player (1.0x / 0.7x + Visualizer) */}
-            {currentExercise.promptAudioText && (
+            {currentExercise.promptAudioText &&
+              (!currentExercise.readingPassage ||
+                currentExercise.promptAudioText !== currentExercise.readingPassage) && (
               <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-4">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-medium text-slate-400">
@@ -833,8 +912,10 @@ export const LessonModal: React.FC<LessonModalProps> = ({
 
                 <div className="space-y-2">
                   <div className="text-xs font-semibold text-slate-400">Français</div>
-                  {currentExercise.pairs?.map((p, idx) => {
-                    const isMatched = matchedPairs.includes(p.left);
+                  {shuffledRightPairs.map((p, idx) => {
+                    const isMatched = !!currentExercise.pairs?.some(
+                      (pair) => pair.right === p.right && matchedPairs.includes(pair.left)
+                    );
                     return (
                       <button
                         key={idx}

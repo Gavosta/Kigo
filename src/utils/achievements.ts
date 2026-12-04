@@ -105,7 +105,7 @@ export function evaluateAchievements(
         ? Date.now()
         : undefined,
       rewardGems: ach.rewardGems || 50,
-      rewardXp: ach.rewardXp || 80,
+      rewardXp: ach.rewardXp || 25,
     };
 
     if (!wasAlreadyUnlocked && isNowCompleted) {
