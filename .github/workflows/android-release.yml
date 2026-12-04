@@ -51,6 +51,60 @@ jobs:
         run: |
           npx cap add android
           npx cap sync android
+          mkdir -p android/app/src/main/res/values-v35
+          cat > android/app/src/main/res/values-v35/styles.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
+                  <item name="windowActionBar">false</item>
+                  <item name="windowNoTitle">true</item>
+                  <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+                  <item name="android:statusBarColor">#020617</item>
+                  <item name="android:windowLightStatusBar">false</item>
+              </style>
+          </resources>
+          EOF
+          python3 - <<'PY'
+          import os, subprocess, sys
+          try:
+              from PIL import Image, ImageDraw
+          except ImportError:
+              subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "pillow"])
+              from PIL import Image, ImageDraw
+
+          src = Image.open("public/kigo-logo.png").convert("RGBA")
+          densities = {
+              "mipmap-mdpi": (48, 108),
+              "mipmap-hdpi": (72, 162),
+              "mipmap-xhdpi": (96, 216),
+              "mipmap-xxhdpi": (144, 324),
+              "mipmap-xxxhdpi": (192, 432),
+          }
+          res_dir = "android/app/src/main/res"
+          for folder, (icon_px, fg_px) in densities.items():
+              out_dir = os.path.join(res_dir, folder)
+              os.makedirs(out_dir, exist_ok=True)
+              resized = src.resize((icon_px, icon_px), Image.Resampling.LANCZOS)
+              resized.save(os.path.join(out_dir, "ic_launcher.png"))
+
+              mask = Image.new("L", (icon_px, icon_px), 0)
+              ImageDraw.Draw(mask).ellipse((0, 0, icon_px - 1, icon_px - 1), fill=255)
+              round_img = Image.new("RGBA", (icon_px, icon_px), (0, 0, 0, 0))
+              round_img.paste(resized, (0, 0), mask)
+              round_img.save(os.path.join(out_dir, "ic_launcher_round.png"))
+
+              fg = Image.new("RGBA", (fg_px, fg_px), (2, 6, 23, 255))
+              inner = int(fg_px * 0.72)
+              logo_fg = src.resize((inner, inner), Image.Resampling.LANCZOS)
+              offset = (fg_px - inner) // 2
+              fg.paste(logo_fg, (offset, offset), logo_fg)
+              fg.save(os.path.join(out_dir, "ic_launcher_foreground.png"))
+
+          bg_xml = os.path.join(res_dir, "values", "ic_launcher_background.xml")
+          os.makedirs(os.path.dirname(bg_xml), exist_ok=True)
+          with open(bg_xml, "w", encoding="utf-8") as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#020617</color>\n</resources>\n')
+          PY
           cat >> android/app/build.gradle <<'EOF'
 
           android {

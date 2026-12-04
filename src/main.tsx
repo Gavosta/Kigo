@@ -7,8 +7,9 @@ import './index.css';
 import './android-safe-area.css';
 
 if (Capacitor.isNativePlatform()) {
+  document.documentElement.classList.add('kigo-native-android');
   void StatusBar.setOverlaysWebView({ overlay: false });
-  void StatusBar.setBackgroundColor({ color: '#0f172a' });
+  void StatusBar.setBackgroundColor({ color: '#020617' });
   void StatusBar.setStyle({ style: Style.Light });
 }
 

@@ -128,8 +128,8 @@ export const LevelProgressionModal: React.FC<LevelProgressionModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md">
-      <div className="w-full max-w-lg max-h-[90vh] rounded-3xl bg-slate-900 border border-slate-700 shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 kigo-modal-safe-top bg-slate-950/85 backdrop-blur-md">
+      <div className="w-full max-w-lg max-h-[88vh] rounded-3xl bg-slate-900 border border-slate-700 shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
         
         {/* Modal Header */}
         <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60 shrink-0">
@@ -198,11 +198,11 @@ export const LevelProgressionModal: React.FC<LevelProgressionModalProps> = ({
 
           {/* Direct Recap Action: If a recap challenge is available right now, display it with zero scrolling needed! */}
           {currentRecapAvailable && onStartRecap && (
-            <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-between gap-2 shadow-sm animate-pulse">
+            <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-between gap-2 shadow-sm">
               <div className="flex items-center gap-2 min-w-0">
                 <Crown className="w-4 h-4 text-amber-400 fill-amber-400 shrink-0" />
-                <span className="text-xs font-black text-amber-300 truncate">
-                  Bilan Niv. {currentRecapAvailable.level} disponible (+{currentRecapAvailable.recapRewardGems} 💎)
+                <span className="text-xs font-black text-amber-300 truncate tabular-nums">
+                  Bilan Niv. {currentRecapAvailable.level} disponible (+{currentRecapAvailable.recapRewardXp || 120} XP)
                 </span>
               </div>
               <button
@@ -449,12 +449,9 @@ export const LevelProgressionModal: React.FC<LevelProgressionModalProps> = ({
                       </div>
                     </div>
 
-                    {/* Rewards pill */}
+                    {/* XP reward */}
                     <div className="text-right shrink-0 flex flex-col items-end gap-0.5">
-                      <span className="text-[10px] font-black text-cyan-300 bg-cyan-500/15 border border-cyan-500/30 px-2 py-0.5 rounded-lg">
-                        +{lvl.recapRewardGems || 100} 💎
-                      </span>
-                      <span className="text-[9px] font-bold text-amber-400">
+                      <span className="text-xs font-black text-amber-300 tabular-nums">
                         +{lvl.recapRewardXp || 120} XP
                       </span>
                     </div>
@@ -578,15 +575,13 @@ export const LevelProgressionModal: React.FC<LevelProgressionModalProps> = ({
           {onResetProgress && (
             <button
               onClick={() => {
-                if (confirm('Voulez-vous vraiment réinitialiser votre profil au Niveau 0 (0 XP) ?')) {
-                  onResetProgress();
-                  onClose();
-                }
+                onResetProgress();
+                onClose();
               }}
               className="w-full py-1.5 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-[11px] font-bold flex items-center justify-center gap-1.5 transition active:scale-98 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5 text-rose-400" />
-              <span>Réinitialiser mon profil au Niveau 0 (0 XP)</span>
+              <span>Réinitialiser mon profil</span>
             </button>
           )}
         </div>

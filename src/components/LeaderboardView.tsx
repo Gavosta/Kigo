@@ -8,9 +8,7 @@ import {
   UserPlus,
   Search,
   Check,
-  Award,
   Sparkles,
-  HeartHandshake,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { FriendLeaderboardUser, UserStats } from '../types';
@@ -34,9 +32,9 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   const [showAddSuccess, setShowAddSuccess] = useState(false);
   const [cheeredUsers, setCheeredUsers] = useState<Record<string, boolean>>({});
 
-  // Sort leaderboard by XP
   const sortedUsers = [...leaderboard].sort((a, b) => b.xp - a.xp);
   const friendsOnly = sortedUsers.filter((u) => u.isFriend);
+  const visibleUsers = activeTab === 'league' ? sortedUsers : friendsOnly;
 
   const handleCheerClick = (userId: string) => {
     sounds.playVictory();
@@ -47,7 +45,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       particleCount: 40,
       spread: 60,
       origin: { y: 0.7 },
-      colors: ['#f59e0b', '#ec4899', '#3b82f6'],
+      colors: ['#f59e0b', '#10b981', '#3b82f6'],
     });
   };
 
@@ -63,49 +61,50 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col max-w-xl mx-auto bg-slate-950 pb-20">
-      {/* Top League Banner */}
-      <div className="bg-gradient-to-b from-amber-950/40 via-slate-900 to-slate-900 border-b border-slate-800 p-4 shrink-0">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400">
-              <Trophy className="w-5 h-5 fill-amber-400" />
+    <div className="w-full space-y-5 pb-8">
+      {/* En-tête de ligue */}
+      <div className="rounded-3xl bg-slate-900/90 border border-slate-800/90 p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
+              <Trophy className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="text-sm font-black text-white flex items-center gap-1.5">
+              <h1 className="font-display text-lg sm:text-xl font-bold text-white">
                 Ligue d'{stats.league}
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold">
-                  Division 1
-                </span>
-              </h2>
-              <div className="flex items-center gap-1 text-[11px] text-slate-400">
-                <Clock className="w-3 h-3 text-slate-400" />
-                <span>Fin dans 2j 14h</span>
-              </div>
+              </h1>
+              <p className="text-xs text-slate-400 flex items-center gap-1.5 mt-0.5">
+                <Clock className="w-3.5 h-3.5 text-slate-400" />
+                <span>Division 1 · Fin dans 2j 14h</span>
+              </p>
             </div>
           </div>
 
-          <div className="text-right">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block">Récompense Top 3</span>
-            <span className="text-xs font-black text-cyan-400">+150 💎</span>
+          <div className="sm:text-right">
+            <span className="text-[11px] font-semibold text-slate-400 block">
+              Bonus podium (Top 3)
+            </span>
+            <span className="text-sm font-extrabold text-amber-300 tabular-nums">
+              +150 XP
+            </span>
           </div>
         </div>
 
-        {/* Tab switchers: Ligue / Amis */}
-        <div className="grid grid-cols-2 gap-1 bg-slate-800/80 p-1 rounded-2xl border border-slate-700/60">
+        {/* Sélecteur Ligue / Amis */}
+        <div className="grid grid-cols-2 gap-1.5 bg-slate-950 p-1.5 rounded-2xl border border-slate-800">
           <button
             id="tab-league-switch"
             onClick={() => {
               sounds.playTap();
               setActiveTab('league');
             }}
-            className={`py-1.5 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 ${
+            className={`min-h-[44px] py-2 text-xs font-bold rounded-xl transition flex items-center justify-center gap-2 cursor-pointer ${
               activeTab === 'league'
-                ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
+                ? 'bg-amber-500 text-slate-950 font-extrabold shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Trophy className="w-3.5 h-3.5" />
+            <Trophy className="w-4 h-4" />
             <span>Classement Ligue</span>
           </button>
 
@@ -115,63 +114,62 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
               sounds.playTap();
               setActiveTab('friends');
             }}
-            className={`py-1.5 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 ${
+            className={`min-h-[44px] py-2 text-xs font-bold rounded-xl transition flex items-center justify-center gap-2 cursor-pointer ${
               activeTab === 'friends'
-                ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
+                ? 'bg-amber-500 text-slate-950 font-extrabold shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Users className="w-3.5 h-3.5" />
+            <Users className="w-4 h-4" />
             <span>Mes Amis ({friendsOnly.length})</span>
           </button>
         </div>
       </div>
 
-      {/* Main List Area */}
-      <div className="p-4 space-y-3 flex-1">
-        {/* Friends search/add input when in friends tab */}
-        {activeTab === 'friends' && (
-          <form onSubmit={handleAddFriendSubmit} className="space-y-2 mb-4">
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
-                <input
-                  type="text"
-                  id="search-friend-input"
-                  value={newFriendName}
-                  onChange={(e) => setNewFriendName(e.target.value)}
-                  placeholder="Ajouter un ami par prénom ou pseudo..."
-                  className="w-full pl-9 pr-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-400 focus:outline-none focus:border-amber-500"
-                />
-              </div>
-              <button
-                type="submit"
-                id="submit-add-friend-btn"
-                className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1 active:scale-95 transition"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>Ajouter</span>
-              </button>
+      {/* Ajout d'ami */}
+      {activeTab === 'friends' && (
+        <form onSubmit={handleAddFriendSubmit} className="space-y-2">
+          <div className="flex gap-2">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-slate-400" />
+              <input
+                type="text"
+                id="search-friend-input"
+                value={newFriendName}
+                onChange={(e) => setNewFriendName(e.target.value)}
+                placeholder="Ajouter un ami par prénom ou pseudo..."
+                className="w-full min-h-[44px] pl-10 pr-3 py-2.5 bg-slate-900 border border-slate-800 rounded-2xl text-xs text-white placeholder-slate-400 focus:outline-none focus:border-amber-500"
+              />
             </div>
-            {showAddSuccess && (
-              <div className="p-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-medium flex items-center gap-1.5">
-                <Check className="w-3.5 h-3.5" />
-                <span>Ami ajouté à votre cercle Kigo ! 🎉</span>
-              </div>
-            )}
-          </form>
-        )}
-
-        {/* Promotion Zone Tag in League tab */}
-        {activeTab === 'league' && (
-          <div className="flex items-center justify-between text-[11px] font-bold text-emerald-400 px-1">
-            <span>🚀 ZONE DE PROMOTION (TOP 3)</span>
-            <span>Vers Ligue Saphir</span>
+            <button
+              type="submit"
+              id="submit-add-friend-btn"
+              className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 active:scale-95 transition cursor-pointer shrink-0"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>Ajouter</span>
+            </button>
           </div>
-        )}
+          {showAddSuccess && (
+            <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-medium flex items-center gap-1.5">
+              <Check className="w-4 h-4" />
+              <span>Ami ajouté à votre cercle Kigo !</span>
+            </div>
+          )}
+        </form>
+      )}
 
-        {/* User cards */}
-        {(activeTab === 'league' ? sortedUsers : friendsOnly).map((user, idx) => {
+      {/* Indication zone de promotion */}
+      {activeTab === 'league' && (
+        <div className="flex items-center justify-between text-xs font-semibold text-emerald-400 px-1">
+          <span>Zone de promotion · Top 3</span>
+          <span className="text-slate-400">Vers Ligue Saphir</span>
+        </div>
+      )}
+
+      {/* Liste du classement */}
+      <div className="space-y-2.5">
+        {visibleUsers.map((user, idx) => {
           const rank = idx + 1;
           const isTop3 = rank <= 3;
           const isCurrentUser = user.isCurrentUser;
@@ -180,106 +178,95 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
           return (
             <div
               key={user.id}
-              className={`p-3 rounded-2xl border transition-all ${
+              className={`p-3.5 sm:p-4 rounded-2xl border transition ${
                 isCurrentUser
-                  ? 'bg-slate-900 border-amber-500/40 ring-1 ring-amber-500/30 shadow-md'
-                  : 'bg-slate-900/80 border-slate-800 hover:border-slate-700'
+                  ? 'bg-slate-900 border-amber-500/50'
+                  : 'bg-slate-900/85 border-slate-800 hover:border-slate-700'
               }`}
             >
               <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  {/* Rank badge */}
+                <div className="flex items-center gap-3 min-w-0">
                   <div
-                    className={`w-7 h-7 rounded-xl flex items-center justify-center font-black text-xs ${
+                    className={`w-8 h-8 rounded-xl flex items-center justify-center font-extrabold text-xs shrink-0 tabular-nums ${
                       rank === 1
-                        ? 'bg-amber-500 text-slate-950 shadow-sm shadow-amber-500/30'
+                        ? 'bg-amber-400 text-slate-950'
                         : rank === 2
                         ? 'bg-slate-300 text-slate-950'
                         : rank === 3
                         ? 'bg-amber-700 text-white'
-                        : 'bg-slate-800 text-slate-400'
+                        : 'bg-slate-950 border border-slate-800 text-slate-400'
                     }`}
                   >
                     {rank}
                   </div>
 
-                  {/* Avatar */}
-                  <div className="relative">
-                    <img
-                      src={user.avatar}
-                      alt={user.name}
-                      referrerPolicy="no-referrer"
-                      className={`w-10 h-10 rounded-full object-cover border-2 ${
-                        isCurrentUser
-                          ? 'border-amber-400 ring-2 ring-amber-400/20'
-                          : isTop3
-                          ? 'border-amber-500/60'
-                          : 'border-slate-700'
-                      }`}
-                    />
-                    {isCurrentUser && (
-                      <span className="absolute -bottom-1 -right-1 w-3.5 h-3.5 bg-amber-500 rounded-full border border-slate-950 flex items-center justify-center text-[8px] font-black text-slate-950">
-                        ★
-                      </span>
-                    )}
-                  </div>
+                  <img
+                    src={user.avatar}
+                    alt={user.name}
+                    referrerPolicy="no-referrer"
+                    className={`w-10 h-10 rounded-full object-cover border-2 shrink-0 ${
+                      isCurrentUser
+                        ? 'border-amber-400'
+                        : isTop3
+                        ? 'border-amber-500/60'
+                        : 'border-slate-700'
+                    }`}
+                  />
 
-                  {/* User info */}
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-bold text-white">
+                      <span className="text-sm font-bold text-white truncate">
                         {user.name}
                       </span>
                       {isCurrentUser && (
-                        <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-amber-500/20 text-amber-300 font-black">
-                          TOI
+                        <span className="text-[11px] font-bold text-amber-300 shrink-0">
+                          · Vous
                         </span>
                       )}
                     </div>
                     {user.statusText && (
-                      <p className="text-[11px] text-slate-400 line-clamp-1">{user.statusText}</p>
+                      <p className="text-xs text-slate-400 truncate">{user.statusText}</p>
                     )}
                   </div>
                 </div>
 
-                {/* Score & Streak / Cheer */}
-                <div className="flex items-center gap-3 text-right">
+                <div className="flex items-center gap-3 text-right shrink-0">
                   <div>
-                    <div className="text-xs font-black text-violet-400 flex items-center justify-end gap-1">
-                      <Zap className="w-3.5 h-3.5 fill-violet-400" />
+                    <div className="text-sm font-extrabold text-violet-300 flex items-center justify-end gap-1 tabular-nums">
+                      <Zap className="w-3.5 h-3.5 text-violet-400" />
                       <span>{user.xp} XP</span>
                     </div>
-                    <div className="text-[10px] text-amber-400 font-bold flex items-center justify-end gap-0.5">
-                      <Flame className="w-3 h-3 fill-amber-400" />
+                    <div className="text-xs text-amber-400 font-semibold flex items-center justify-end gap-1 tabular-nums">
+                      <Flame className="w-3 h-3" />
                       <span>{user.streak} j</span>
                     </div>
                   </div>
 
-                  {/* Cheer button for friends */}
                   {!isCurrentUser && user.isFriend && (
                     <button
                       id={`cheer-btn-${user.id}`}
                       onClick={() => handleCheerClick(user.id)}
                       disabled={hasCheered}
-                      title="Envoyer un high-five"
-                      className={`p-2 rounded-xl text-xs font-bold transition active:scale-90 flex items-center gap-1 ${
+                      title="Encourager"
+                      className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold transition active:scale-95 flex items-center gap-1 cursor-pointer ${
                         hasCheered
-                          ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                          : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                          : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30'
                       }`}
                     >
                       <span>🙌</span>
-                      <span className="text-[10px]">{(user.cheersReceived || 0) + (hasCheered ? 1 : 0)}</span>
+                      <span className="tabular-nums">
+                        {(user.cheersReceived || 0) + (hasCheered ? 1 : 0)}
+                      </span>
                     </button>
                   )}
                 </div>
               </div>
 
-              {/* Recent activity notice */}
               {user.recentActivity && (
-                <div className="mt-2 pt-2 border-t border-slate-800/80 text-[10px] text-slate-400 flex items-center gap-1.5">
-                  <Sparkles className="w-3 h-3 text-amber-400" />
-                  <span>{user.recentActivity}</span>
+                <div className="mt-2.5 pt-2 border-t border-slate-800/70 text-[11px] text-slate-400 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span className="truncate">{user.recentActivity}</span>
                 </div>
               )}
             </div>

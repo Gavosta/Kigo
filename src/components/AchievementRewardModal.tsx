@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Trophy, Sparkles, Gem, Zap, X, Award, CheckCircle2, Flame, Bot, Compass } from 'lucide-react';
+import { Trophy, Sparkles, Zap, X, CheckCircle2, Flame, Bot, Compass } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { Achievement } from '../types';
 import { sounds } from '../utils/audio';
@@ -66,11 +66,10 @@ export const AchievementRewardModal: React.FC<AchievementRewardModalProps> = ({
     }
   };
 
-  const gems = achievement.rewardGems || 50;
   const xp = achievement.rewardXp || 80;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 kigo-modal-safe-top overflow-y-auto animate-in fade-in duration-200">
       <div className="relative w-full max-w-sm sm:max-w-md bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 border border-amber-500/50 rounded-3xl p-6 text-center shadow-2xl overflow-hidden animate-gold-aura animate-badge-pop">
         {/* Background rotating radiance rays */}
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-20 overflow-hidden">
@@ -91,7 +90,7 @@ export const AchievementRewardModal: React.FC<AchievementRewardModalProps> = ({
 
         {/* Top Header Tag */}
         <div className="relative inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-black tracking-wide uppercase shadow-sm">
-          <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-spin" />
+          <Sparkles className="w-3.5 h-3.5 text-amber-400" />
           <span>Succès Débloqué !</span>
           {queueCount > 1 && (
             <span className="ml-1 px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">
@@ -140,14 +139,14 @@ export const AchievementRewardModal: React.FC<AchievementRewardModalProps> = ({
           </span>
 
           <div className="grid grid-cols-2 gap-2.5">
-            <div className="p-2.5 rounded-xl bg-cyan-950/40 border border-cyan-500/30 flex items-center justify-center gap-2">
-              <Gem className="w-4 h-4 text-cyan-400 fill-cyan-400" />
-              <span className="text-base font-black text-cyan-300">+{gems} 💎</span>
+            <div className="p-2.5 rounded-xl bg-indigo-950/40 border border-indigo-500/30 flex items-center justify-center gap-2">
+              <Trophy className="w-4 h-4 text-indigo-300" />
+              <span className="text-base font-black text-indigo-200 tabular-nums">Palier {achievement.tier}</span>
             </div>
 
             <div className="p-2.5 rounded-xl bg-amber-950/40 border border-amber-500/30 flex items-center justify-center gap-2">
               <Zap className="w-4 h-4 text-amber-400 fill-amber-400" />
-              <span className="text-base font-black text-amber-300">+{xp} XP</span>
+              <span className="text-base font-black text-amber-300 tabular-nums">+{xp} XP</span>
             </div>
           </div>
         </div>

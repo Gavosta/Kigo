@@ -101,7 +101,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 kigo-modal-safe-top flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
       <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="p-4 bg-gradient-to-r from-emerald-950/50 via-slate-900 to-slate-900 border-b border-slate-800 flex items-center justify-between">
@@ -111,8 +111,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             </div>
             <div>
               <h2 className="text-sm font-black text-white">Connexion & Profil</h2>
-              <p className="text-[10px] text-emerald-400 font-bold flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <p className="text-[11px] text-emerald-400 font-semibold">
                 Sauvegarde automatique active
               </p>
             </div>
@@ -137,7 +136,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         )}
 
         <div className="p-4 space-y-4 overflow-y-auto flex-1">
-          <VoiceManager />
+          <VoiceManager defaultLanguage={stats.selectedLanguage} />
           {/* Active Profile Card */}
           <div className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3">
             <div className="text-[10px] uppercase font-black text-slate-400 tracking-wider flex items-center justify-between">
@@ -156,9 +155,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-1.5">
                   <h3 className="text-sm font-black text-white truncate">{stats.username}</h3>
-                  <span className="text-[10px] px-2 py-0.2 rounded-md bg-indigo-500/20 text-indigo-300 font-bold">
-                    Niv. {stats.level}
-                  </span>
                 </div>
                 <div className="text-xs text-slate-400 flex items-center gap-1 mt-0.5 truncate">
                   <Mail className="w-3 h-3 shrink-0" />
@@ -169,25 +165,26 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
             {/* Quick stats badges */}
             <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-800/80 text-center">
-              <div className="p-1.5 rounded-xl bg-slate-900">
-                <div className="text-xs font-black text-violet-400 flex items-center justify-center gap-1">
+              <div className="p-2 rounded-xl bg-slate-900">
+                <div className="text-xs font-black text-violet-400 flex items-center justify-center gap-1 tabular-nums">
                   <Zap className="w-3 h-3 fill-violet-400" />
                   <span>{stats.xp}</span>
                 </div>
-                <span className="text-[9px] text-slate-400">Total XP</span>
+                <span className="text-[10px] text-slate-400">Total XP</span>
               </div>
-              <div className="p-1.5 rounded-xl bg-slate-900">
-                <div className="text-xs font-black text-amber-400 flex items-center justify-center gap-1">
+              <div className="p-2 rounded-xl bg-slate-900">
+                <div className="text-xs font-black text-amber-400 flex items-center justify-center gap-1 tabular-nums">
                   <Flame className="w-3 h-3 fill-amber-400" />
                   <span>{stats.streak} j</span>
                 </div>
-                <span className="text-[9px] text-slate-400">Série</span>
+                <span className="text-[10px] text-slate-400">Série</span>
               </div>
-              <div className="p-1.5 rounded-xl bg-slate-900">
-                <div className="text-xs font-black text-cyan-400">
-                  {stats.gems} 💎
+              <div className="p-2 rounded-xl bg-slate-900">
+                <div className="text-xs font-black text-emerald-400 flex items-center justify-center gap-1 tabular-nums">
+                  <Trophy className="w-3 h-3" />
+                  <span>{stats.totalCompletedLessons}</span>
                 </div>
-                <span className="text-[9px] text-slate-400">Gemmes</span>
+                <span className="text-[10px] text-slate-400">Leçons</span>
               </div>
             </div>
 
@@ -360,9 +357,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                             <div className="flex items-center gap-1.5">
                               <span className="text-xs font-bold text-white truncate">
                                 {acc.username}
-                              </span>
-                              <span className="text-[9px] px-1.5 py-0.2 rounded-md bg-slate-800 text-slate-300 font-bold">
-                                Niv. {acc.level}
                               </span>
                             </div>
                             <div className="text-[10px] text-slate-400 truncate">

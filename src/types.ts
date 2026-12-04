@@ -107,6 +107,8 @@ export type UnitCategory = 'debutant' | 'elementaire' | 'intermediaire' | 'avanc
 export interface Unit {
   id: string;
   unitNumber: number;
+  unitCode?: string;
+  isRecapUnit?: boolean;
   title: string;
   description: string;
   badge: string;

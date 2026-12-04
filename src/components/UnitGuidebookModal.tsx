@@ -18,7 +18,7 @@ export const UnitGuidebookModal: React.FC<UnitGuidebookModalProps> = ({
   const guidebook = unit.guidebook;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 kigo-modal-safe-top animate-in fade-in duration-200">
       <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg max-h-[85vh] flex flex-col overflow-hidden shadow-2xl animate-in zoom-in-95 duration-200">
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/90">
@@ -28,7 +28,7 @@ export const UnitGuidebookModal: React.FC<UnitGuidebookModalProps> = ({
             </div>
             <div>
               <div className="text-xs font-black text-emerald-400 uppercase tracking-wider">
-                Cahier de l'Unité {unit.unitNumber}
+                Cahier de l'Unité {unit.unitCode || unit.unitNumber}
               </div>
               <h2 className="text-base font-black text-white leading-tight">
                 {guidebook?.title || unit.title}

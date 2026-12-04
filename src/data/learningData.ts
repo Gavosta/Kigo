@@ -25,21 +25,23 @@ import {
   NL_UNITS,
 } from './units/moreUnits';
 
+import { compileLanguageUnits } from '../utils/unitCompiler';
+
 export { SUPPORTED_LANGUAGES };
 
 export const UNITS_DATA: Record<SupportedLanguageId, Unit[]> = {
-  es: ES_UNITS,
-  en: EN_UNITS,
-  fr: FR_UNITS,
-  ja: JA_UNITS,
-  it: IT_UNITS,
-  de: DE_UNITS,
-  pt: PT_UNITS,
-  zh: ZH_UNITS,
-  ar: AR_UNITS,
-  ru: RU_UNITS,
-  ko: KO_UNITS,
-  nl: NL_UNITS,
+  es: compileLanguageUnits('es', ES_UNITS),
+  en: compileLanguageUnits('en', EN_UNITS),
+  fr: compileLanguageUnits('fr', FR_UNITS),
+  ja: compileLanguageUnits('ja', JA_UNITS),
+  it: compileLanguageUnits('it', IT_UNITS),
+  de: compileLanguageUnits('de', DE_UNITS),
+  pt: compileLanguageUnits('pt', PT_UNITS),
+  zh: compileLanguageUnits('zh', ZH_UNITS),
+  ar: compileLanguageUnits('ar', AR_UNITS),
+  ru: compileLanguageUnits('ru', RU_UNITS),
+  ko: compileLanguageUnits('ko', KO_UNITS),
+  nl: compileLanguageUnits('nl', NL_UNITS),
 };
 
 export const INITIAL_DAILY_QUESTS: DailyQuest[] = [
@@ -433,34 +435,34 @@ export const CONVERSATION_SCENARIOS: ConversationScenario[] = [
     category: 'Quotidien',
     initialKigoMessage: {
       es: {
-        text: '¡Hola! Bienvenido al Café Central. ¿Qué le gustaría tomar hoy?',
-        translation: 'Bonjour ! Bienvenue au Café Central. Que souhaiteriez-vous prendre aujourd\'hui ?',
-        suggestions: ['Un café solo, por favor.', '¿Tienen tostadas con tomate?', '¿Cuánto cuesta un té?'],
+        text: '¡Hola! Qué alegría recibirte hoy en el Café Central. Acabamos de preparar café de especialidad y tenemos tostadas recién hechas con tomate natural. ¿Qué te apetece pedir para empezar, y cómo va tu día hasta ahora?',
+        translation: 'Bonjour ! Quelle joie de t\'accueillir aujourd\'hui au Café Central. Nous venons de préparer du café de spécialité et nous avons des tartines fraîchement grillées à la tomate. Que souhaites-tu commander pour commencer, et comment se passe ta journée jusqu\'ici ?',
+        suggestions: ['Un café con leche y una tostada, por favor.', 'Mi día va muy bien, estoy practicando español.', '¿Cuál es el postre más popular hoy?'],
       },
       en: {
-        text: 'Hi there! Welcome to the Cozy Cup. What can I get started for you today?',
-        translation: 'Bonjour ! Bienvenue au Cozy Cup. Que puis-je vous préparer aujourd\'hui ?',
-        suggestions: ['I would like an espresso, please.', 'Do you have vegan pastries?', 'Can I see the menu?'],
+        text: 'Hi there! Welcome to the Cozy Cup, it is great to see you today. We just brewed a fresh pot of Ethiopian coffee and baked warm almond croissants this morning. What can I get started for you, and what are your plans for the rest of the day?',
+        translation: 'Bonjour ! Bienvenue au Cozy Cup, ravi de vous voir aujourd\'hui. Nous venons de préparer un café éthiopien et de sortir des croissants chauds aux amandes. Que puis-je vous servir pour commencer, et quels sont vos projets pour la journée ?',
+        suggestions: ['I would love an iced latte and a croissant, please.', 'I am spending the afternoon exploring the neighborhood.', 'Do you have any seasonal drinks today?'],
       },
       ja: {
-        text: 'いらっしゃいませ！何をご注文されますか？',
-        translation: 'Bienvenue ! Que désirez-vous commander ?',
-        suggestions: ['抹茶ラテをお願いします (Un latte matcha s\'il vous plaît)', 'おすすめは何ですか？ (Qu\'est-ce que vous recommandez ?)', 'ホットコーヒーをください (Un café chaud s\'il vous plaît)'],
+        text: 'いらっしゃいませ！今日はとてもいい天気ですね。温かい抹茶ラテや挽きたてのコーヒー、焼きたてのスイーツもありますよ。何をご注文されますか？',
+        translation: 'Bienvenue ! Il fait très beau aujourd\'hui. Nous avons du latte matcha chaud, du café fraîchement moulu et des pâtisseries du jour. Que désirez-vous commander ?',
+        suggestions: ['抹茶ラテをお願いします (Un latte matcha s\'il vous plaît)', 'おすすめは何ですか？ (Qu\'est-ce que vous recommandez ?)', 'ホットコーヒーとケーキをください (Un café chaud et un gâteau s\'il vous plaît)'],
       },
       it: {
-        text: 'Buongiorno! Benvenuto al Bar Italia. Cosa posso prepararti?',
-        translation: 'Bonjour ! Bienvenue au Bar Italia. Que puis-je te préparer ?',
-        suggestions: ['Un cappuccino e un cornetto, per favore.', 'Un bicchiere d\'acqua, grazie.', 'Quanto costa?'],
+        text: 'Buongiorno! Benvenuto al Bar Italia, che piacere vederti qui stamattina. Abbiamo appena sfornato cornetti caldi alla crema e il nostro espresso è profumatissimo. Cosa posso prepararti oggi e come procede la tua settimana?',
+        translation: 'Bonjour ! Bienvenue au Bar Italia, quel plaisir de te voir ce matin. Nous venons de sortir des croissants chauds à la crème et notre espresso est très parfumé. Que puis-je te préparer et comment se passe ta settimana ?',
+        suggestions: ['Un cappuccino e un cornetto alla crema, per favore.', 'La mia settimana va benissimo, grazie!', 'Quanto costa la colazione completa?'],
       },
       de: {
-        text: 'Guten Tag! Was darf es denn heute sein?',
-        translation: 'Bonjour ! Que désirez-vous aujourd\'hui ?',
-        suggestions: ['Einen Kaffee mit Milch, bitte.', 'Haben Sie Kuchen?', 'Die Rechnung, bitte.'],
+        text: 'Guten Tag! Schön, dich heute in unserem Café zu begrüßen. Wir haben frischen Filterkaffee, Kräutertee und warmen Apfelkuchen direkt aus dem Ofen. Was darf es sein und wie läuft dein Tag bisher?',
+        translation: 'Bonjour ! Ravi de t\'accueillir dans notre café aujourd\'hui. Nous avons du café filtre frais, de la tisane et du gâteau aux pommes chaud. Que désires-tu et comment se passe ta journée jusqu\'ici ?',
+        suggestions: ['Einen Kaffee mit Milch und Apfelkuchen, bitte.', 'Mein Tag ist super, ich übe gerade Deutsch.', 'Kann ich bitte die Speisekarte sehen?'],
       },
       fr: {
-        text: 'Bonjour ! Bienvenue chez Kigo. Que prendrez-vous ?',
-        translation: 'Bonjour ! Bienvenue chez Kigo. Que prendrez-vous ?',
-        suggestions: ['Un croissant et un café, s\'il vous plaît.', 'Qu\'avez-vous comme formule midi ?'],
+        text: 'Bonjour ! Bienvenue chez Kigo. Nous avons préparé de délicieuses viennoiseries chaudes et du café artisanal ce matin. Que prendrez-vous pour bien commencer la journée, et qu\'avez-vous prévu ensuite ?',
+        translation: 'Bonjour ! Bienvenue chez Kigo. Nous avons préparé de délicieuses viennoiseries chaudes et du café artisanal ce matin. Que prendrez-vous pour bien commencer la journée, et qu\'avez-vous prévu ensuite ?',
+        suggestions: ['Un croissant et un café crème, s\'il vous plaît.', 'Je vais visiter le musée cet après-midi.', 'Qu\'avez-vous comme formule déjeuner ?'],
       },
       pt: {
         text: 'Olá! Bem-vindo ao Café Tropical. O que você gostaria de pedir hoje?',
@@ -629,6 +631,30 @@ export const CONVERSATION_SCENARIOS: ConversationScenario[] = [
         text: 'Hallo vriend! Hoe was je dag vandaag? Wat doe je graag in het weekend?',
         translation: 'Bonjour l\'ami ! Comment s\'est passée ta journée ? Qu\'aimes-tu faire le week-end ?',
         suggestions: ['Ik ga graag fietsen.', 'Ik lees een goed boek.', 'Ik leer talen!'],
+      },
+    },
+  },
+  {
+    id: 'culture_story',
+    title: 'Culture, Histoires & Débats',
+    description: 'Échangez plus longuement sur les films, livres, voyages et traditions culturelles.',
+    icon: 'Globe',
+    category: 'Approfondi',
+    initialKigoMessage: {
+      es: {
+        text: '¡Hola! Hoy me encantaría charlar contigo sobre cultura, música y viajes. ¿Hay algún país o ciudad de habla hispana que sueñes con visitar algún día y por qué te llama la atención?',
+        translation: 'Salut ! Aujourd\'hui j\'aimerais beaucoup discuter avec toi de culture, de musique et de voyages. Y a-t-il un pays ou une ville hispanophone que tu rêves de visiter un jour et pourquoi ?',
+        suggestions: ['Me encantaría visitar Sevilla y Barcelona.', 'Me gusta mucho la gastronomía y la música latina.', '¿Qué ciudad me recomiendas tú?'],
+      },
+      en: {
+        text: 'Hello! Today let us have a deeper chat about culture, cinema, and travel experiences. What is a movie, book, or trip that really inspired you recently, and what did you enjoy most about it?',
+        translation: 'Bonjour ! Aujourd\'hui, discutons plus en profondeur de culture, de cinéma et de voyages. Quel film, livre ou voyage t\'a vraiment inspiré récemment, et qu\'as-tu préféré ?',
+        suggestions: ['I recently loved a travel documentary about Japan.', 'I enjoy reading adventure novels in English.', 'Tell me about your favorite cultural festival!'],
+      },
+      fr: {
+        text: 'Bonjour ! Prenons le temps d\'une longue discussion autour de la culture, du cinéma et des voyages. Quel livre, film ou voyage t\'a particulièrement marqué ces derniers temps ?',
+        translation: 'Bonjour ! Prenons le temps d\'une longue discussion autour de la culture, du cinéma et des voyages. Quel livre, film ou voyage t\'a particulièrement marqué ces derniers temps ?',
+        suggestions: ['J\'adore le cinéma et les récits de voyage.', 'Je rêve de découvrir de nouveaux pays cette année.', 'Parle-moi d\'une tradition fascinante !'],
       },
     },
   },

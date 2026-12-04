@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, Bot, Trophy, Target, User, Sparkles } from 'lucide-react';
+import { BookOpen, Bot, Trophy, Target, User } from 'lucide-react';
 import { sounds } from '../utils/audio';
 
 export type TabType = 'learn' | 'ai_chat' | 'leaderboard' | 'quests' | 'shop_profile';
@@ -17,15 +17,15 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
 }) => {
   const tabs: { id: TabType; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'learn', label: 'Apprendre', icon: BookOpen },
-    { id: 'ai_chat', label: 'Kigo IA', icon: Bot },
+    { id: 'ai_chat', label: 'Tuteur', icon: Bot },
     { id: 'leaderboard', label: 'Ligue', icon: Trophy },
-    { id: 'quests', label: 'Quêtes', icon: Target },
+    { id: 'quests', label: 'Défis', icon: Target },
     { id: 'shop_profile', label: 'Profil', icon: User },
   ];
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-30 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 pb-safe">
-      <div className="max-w-md mx-auto px-2 py-1.5 flex items-center justify-around">
+    <nav className="shrink-0 z-30 bg-slate-950/95 backdrop-blur-md border-t border-slate-800/90 pb-safe">
+      <div className="max-w-2xl mx-auto px-2 py-1 grid grid-cols-5 items-center">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -34,37 +34,32 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             <button
               key={tab.id}
               id={`nav-tab-${tab.id}`}
+              type="button"
               onClick={() => {
                 sounds.playTap();
                 onTabChange(tab.id);
               }}
-              className={`relative flex flex-col items-center justify-center py-1.5 px-3 rounded-2xl transition-all duration-200 active:scale-90 ${
+              className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors duration-150 active:scale-95 cursor-pointer ${
                 isActive
-                  ? 'text-emerald-400 font-bold'
+                  ? 'text-emerald-400 font-semibold'
                   : 'text-slate-400 hover:text-slate-200 font-medium'
               }`}
             >
-              {/* Highlight badge for AI tab */}
-              {tab.id === 'ai_chat' && (
-                <span className="absolute -top-1.5 right-1.5 flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-violet-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-violet-500"></span>
-                </span>
-              )}
-
-              {/* Unclaimed quest indicator */}
               {tab.id === 'quests' && hasUnclaimedQuests && (
-                <span className="absolute -top-1 right-2.5 w-2 h-2 rounded-full bg-amber-400 animate-bounce" />
+                <span
+                  aria-label="Récompense disponible"
+                  className="absolute top-1.5 right-1/3 w-2 h-2 rounded-full bg-amber-400"
+                />
               )}
 
               <div
-                className={`p-1 rounded-xl transition-all ${
-                  isActive ? 'bg-emerald-500/15 scale-110' : ''
+                className={`px-3 py-1 rounded-lg transition-colors ${
+                  isActive ? 'bg-emerald-500/15' : ''
                 }`}
               >
-                <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.5px]' : 'stroke-2'}`} />
+                <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.25px]' : 'stroke-[1.8px]'}`} />
               </div>
-              <span className="text-[10px] tracking-tight mt-0.5">{tab.label}</span>
+              <span className="text-[11px] leading-none whitespace-nowrap">{tab.label}</span>
             </button>
           );
         })}

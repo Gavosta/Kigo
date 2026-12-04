@@ -19,9 +19,14 @@ import { createInitialWeeklyState, syncWeeklyState } from './weeklyChallenges';
 import { synthesizeInitialHistory } from './lessonHistory';
 import { API_BASE_URL } from './api';
 import { getAuthToken, clearAuthSession } from './googleAuth';
+import { getInAppVoiceSettings, setInAppVoiceSettings, InAppVoiceSettings } from './audio';
 
 export const STORAGE_KEY = 'kigo_app_state_v3';
-export const ACCOUNTS_INDEX_KEY = 'kigo_accounts_list_v1';
+export const ACCOUNT_PREFIX_V4 = 'kigo_account_v4_';
+export const ACTIVE_EMAIL_KEY = 'kigo_active_email_v4';
+export const ACCOUNTS_INDEX_KEY = 'kigo_accounts_list_v2';
+export const DEVICE_ID_KEY = 'kigo_device_id_v1';
+export const DEVICE_TOKEN_KEY = 'kigo_device_token_v1';
 export const DEFAULT_USER_EMAIL = 'Beauparlant224@gmail.com';
 export const DEFAULT_USERNAME = 'Beauparlant';
 
@@ -48,6 +53,7 @@ export interface FullUserSession {
   hasClaimedMysteryChest: boolean;
   weeklyChallenges: WeeklyChallengesState;
   lessonHistory: LessonHistoryEntry[];
+  voiceSettings?: InAppVoiceSettings;
 }
 
 const DEFAULT_AVATAR =
@@ -85,30 +91,107 @@ export const createDefaultStats = (email = DEFAULT_USER_EMAIL, username = DEFAUL
   aiChatsCount: 0,
 });
 
-let dbSyncDebounceTimer: any = null;
+function getOrCreateDeviceId(): string {
+  if (typeof window === 'undefined') return 'server-device';
+  try {
+    let id = localStorage.getItem(DEVICE_ID_KEY);
+    if (!id) {
+      id =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `kigo-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem(DEVICE_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    return `kigo-fallback-${Date.now()}`;
+  }
+}
+
+async function ensureSyncToken(email: string): Promise<string | null> {
+  if (typeof window === 'undefined') return null;
+
+  // 1. Prefer Google OAuth signed session token if present
+  const googleToken = getAuthToken();
+  if (googleToken) return googleToken;
+
+  const cleanEmail = (email || DEFAULT_USER_EMAIL).trim().toLowerCase();
+
+  // 2. Reuse cached device session token for this email
+  try {
+    const raw = localStorage.getItem(DEVICE_TOKEN_KEY);
+    if (raw) {
+      const cached = JSON.parse(raw) as { email: string; token: string; savedAt: number };
+      if (cached?.email === cleanEmail && cached?.token && Date.now() - cached.savedAt < 20 * 24 * 3600 * 1000) {
+        return cached.token;
+      }
+    }
+  } catch {}
+
+  // 3. Request signed device session token from backend SQLite server
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/auth/device`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: cleanEmail,
+        deviceId: getOrCreateDeviceId(),
+      }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data?.success && data?.token) {
+      try {
+        localStorage.setItem(
+          DEVICE_TOKEN_KEY,
+          JSON.stringify({ email: cleanEmail, token: data.token, savedAt: Date.now() })
+        );
+      } catch {}
+      return data.token as string;
+    }
+  } catch {
+    // Offline mode: localStorage keeps full data safely
+  }
+  return null;
+}
+
+let dbSyncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 /**
- * Synchronizes user progress with the server database (POST /api/progress/sync).
- * Nécessite une connexion Google : sans session, la progression reste locale.
+ * Synchronizes user progress with the server SQLite database (POST /api/progress/sync).
  */
-export async function syncProgressWithDatabase(session: FullUserSession): Promise<boolean> {
+export async function syncProgressWithDatabase(
+  session: FullUserSession,
+  keepalive = false
+): Promise<boolean> {
   if (typeof window === 'undefined') return false;
 
-  const token = getAuthToken();
+  const email = session.stats?.email || DEFAULT_USER_EMAIL;
+  const token = await ensureSyncToken(email);
   if (!token) return false;
+
+  const payloadToSync: FullUserSession = {
+    ...session,
+    lessonHistory: (session.lessonHistory || []).slice(0, 250),
+    voiceSettings: session.voiceSettings || getInAppVoiceSettings(),
+  };
 
   try {
     const res = await fetch(`${API_BASE_URL}/api/progress/sync`, {
       method: 'POST',
+      keepalive,
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify(session),
+      body: JSON.stringify(payloadToSync),
     });
 
     if (res.status === 401) {
       clearAuthSession();
+      try {
+        localStorage.removeItem(DEVICE_TOKEN_KEY);
+      } catch {}
       return false;
     }
     if (res.ok) {
@@ -121,21 +204,21 @@ export async function syncProgressWithDatabase(session: FullUserSession): Promis
   return false;
 }
 
-/**
- * Immediately synchronizes user progress with the server database without debouncing.
- */
-export async function syncNowWithDatabase(session: FullUserSession): Promise<boolean> {
-  return syncProgressWithDatabase(session);
+export async function syncNowWithDatabase(
+  session: FullUserSession,
+  keepalive = false
+): Promise<boolean> {
+  return syncProgressWithDatabase(session, keepalive);
 }
 
 /**
- * Retrieves the latest progress of the signed-in Google account (GET /api/progress/me).
- * Le paramètre email est conservé pour compatibilité ; le compte est déterminé par la session.
+ * Retrieves the latest progress of the account from the SQLite database (GET /api/progress/me).
  */
-export async function fetchProgressFromDatabase(_email?: string): Promise<FullUserSession | null> {
+export async function fetchProgressFromDatabase(email?: string): Promise<FullUserSession | null> {
   if (typeof window === 'undefined') return null;
 
-  const token = getAuthToken();
+  const targetEmail = email || DEFAULT_USER_EMAIL;
+  const token = await ensureSyncToken(targetEmail);
   if (!token) return null;
 
   try {
@@ -145,12 +228,19 @@ export async function fetchProgressFromDatabase(_email?: string): Promise<FullUs
 
     if (res.status === 401) {
       clearAuthSession();
+      try {
+        localStorage.removeItem(DEVICE_TOKEN_KEY);
+      } catch {}
       return null;
     }
     if (res.ok) {
       const json = await res.json();
       if (json.success && json.data) {
-        return json.data as FullUserSession;
+        const data = json.data as FullUserSession;
+        if (data.voiceSettings) {
+          setInAppVoiceSettings(data.voiceSettings);
+        }
+        return data;
       }
     }
   } catch (err) {
@@ -160,61 +250,50 @@ export async function fetchProgressFromDatabase(_email?: string): Promise<FullUs
 }
 
 /**
- * Saves all user progress to localStorage immediately, archives by account email/username,
- * and synchronizes with the server database to prevent any progress loss.
+ * Saves all user progress into one compact versioned store per account,
+ * updates the accounts index, and schedules SQLite sync.
  */
 export function saveUserProgress(session: FullUserSession): void {
   if (typeof window === 'undefined') return;
 
   try {
-    const email = session.stats.email || DEFAULT_USER_EMAIL;
-    const accountKey = `kigo_account_${email.trim().toLowerCase()}`;
+    const email = (session.stats.email || DEFAULT_USER_EMAIL).trim();
+    const normalizedEmail = email.toLowerCase();
+    const accountKeyV4 = `${ACCOUNT_PREFIX_V4}${normalizedEmail}`;
+    const trimmedHistory = (session.lessonHistory || []).slice(0, 250);
 
-    // 1. Save active working state
-    localStorage.setItem(`${STORAGE_KEY}_stats`, JSON.stringify(session.stats));
-    localStorage.setItem(`${STORAGE_KEY}_completed_lessons`, JSON.stringify(session.completedLessonIds));
-    localStorage.setItem(`${STORAGE_KEY}_vocab`, JSON.stringify(session.vocabularyCards));
-    localStorage.setItem(`${STORAGE_KEY}_quests`, JSON.stringify(session.quests));
-    localStorage.setItem(`${STORAGE_KEY}_weekly_challenges`, JSON.stringify(session.weeklyChallenges));
-    localStorage.setItem(`${STORAGE_KEY}_achievements`, JSON.stringify(session.achievements));
-    localStorage.setItem(`${STORAGE_KEY}_lesson_history`, JSON.stringify(session.lessonHistory || []));
-    localStorage.setItem(`${STORAGE_KEY}_leaderboard`, JSON.stringify(session.leaderboard));
-    localStorage.setItem(`${STORAGE_KEY}_chest`, JSON.stringify(session.hasClaimedMysteryChest));
-    localStorage.setItem(`${STORAGE_KEY}_active_email`, email);
-
-    // 2. Save full account archive
     const accountPayload = {
       ...session,
+      lessonHistory: trimmedHistory,
+      voiceSettings: session.voiceSettings || getInAppVoiceSettings(),
       savedAt: Date.now(),
     };
-    localStorage.setItem(accountKey, JSON.stringify(accountPayload));
 
-    // 3. Update saved accounts index
+    localStorage.setItem(ACTIVE_EMAIL_KEY, email);
+    localStorage.setItem(accountKeyV4, JSON.stringify(accountPayload));
+
     updateAccountsIndex(session.stats, session.completedLessonIds);
 
-    // 4. Synchronize with server database (debounced to avoid spamming network)
     if (dbSyncDebounceTimer) clearTimeout(dbSyncDebounceTimer);
     dbSyncDebounceTimer = setTimeout(() => {
-      syncProgressWithDatabase(session);
-    }, 1000);
+      void syncProgressWithDatabase(accountPayload);
+    }, 800);
   } catch (err) {
     console.error('Error saving user progress:', err);
   }
 }
 
-/**
- * Updates the list of known saved accounts on this device.
- */
 function updateAccountsIndex(stats: UserStats, completedLessons: string[]): void {
   try {
     const email = (stats.email || DEFAULT_USER_EMAIL).trim().toLowerCase();
     const rawIndex = localStorage.getItem(ACCOUNTS_INDEX_KEY);
-    let accounts: SavedAccountSummary[] = rawIndex ? JSON.parse(rawIndex) : [];
+    const accounts: SavedAccountSummary[] = rawIndex ? JSON.parse(rawIndex) : [];
 
-    const totalLessons = Object.values(stats.completedLessonsByLang || {}).reduce(
-      (sum, list) => sum + (Array.isArray(list) ? list.length : 0),
-      0
-    ) || completedLessons.length;
+    const totalLessons =
+      Object.values(stats.completedLessonsByLang || {}).reduce(
+        (sum, list) => sum + (Array.isArray(list) ? list.length : 0),
+        0
+      ) || completedLessons.length;
 
     const summary: SavedAccountSummary = {
       email: stats.email || DEFAULT_USER_EMAIL,
@@ -240,20 +319,63 @@ function updateAccountsIndex(stats: UserStats, completedLessons: string[]): void
   } catch {}
 }
 
-/**
- * Retrieves the list of all saved accounts on this device.
- */
 export function getSavedAccounts(): SavedAccountSummary[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = localStorage.getItem(ACCOUNTS_INDEX_KEY);
-    if (raw) return JSON.parse(raw);
+    const rawV2 = localStorage.getItem(ACCOUNTS_INDEX_KEY);
+    if (rawV2) return JSON.parse(rawV2);
+    const rawLegacy = localStorage.getItem('kigo_accounts_list_v1');
+    if (rawLegacy) {
+      localStorage.setItem(ACCOUNTS_INDEX_KEY, rawLegacy);
+      return JSON.parse(rawLegacy);
+    }
   } catch {}
   return [];
 }
 
+function sanitizeLoadedAccount(parsed: any, activeEmail: string): FullUserSession {
+  const st: UserStats = {
+    ...createDefaultStats(parsed.stats.email || activeEmail, parsed.stats.username),
+    ...parsed.stats,
+    level: calculateLevelInfo(parsed.stats.xp || 0).level,
+  };
+
+  const currentLang = st.selectedLanguage || 'es';
+  const langCompleted = st.completedLessonsByLang?.[currentLang] || parsed.completedLessonIds || [];
+  const loadedHistory =
+    Array.isArray(parsed.lessonHistory) && parsed.lessonHistory.length > 0
+      ? parsed.lessonHistory
+      : synthesizeInitialHistory(langCompleted, currentLang);
+
+  if (parsed.voiceSettings) {
+    setInAppVoiceSettings(parsed.voiceSettings);
+  }
+
+  return {
+    stats: st,
+    completedLessonIds: langCompleted,
+    vocabularyCards:
+      Array.isArray(parsed.vocabularyCards) && parsed.vocabularyCards.length > 0
+        ? parsed.vocabularyCards
+        : INITIAL_VOCABULARY_CARDS,
+    quests: Array.isArray(parsed.quests) && parsed.quests.length > 0 ? parsed.quests : INITIAL_DAILY_QUESTS,
+    achievements:
+      Array.isArray(parsed.achievements) && parsed.achievements.length > 0
+        ? parsed.achievements
+        : INITIAL_ACHIEVEMENTS,
+    leaderboard:
+      Array.isArray(parsed.leaderboard) && parsed.leaderboard.length > 0
+        ? parsed.leaderboard
+        : INITIAL_LEADERBOARD,
+    hasClaimedMysteryChest: Boolean(parsed.hasClaimedMysteryChest),
+    weeklyChallenges: syncWeeklyState(parsed.weeklyChallenges),
+    lessonHistory: loadedHistory,
+    voiceSettings: parsed.voiceSettings || getInAppVoiceSettings(),
+  };
+}
+
 /**
- * Loads a user session from storage, either for the active user or for a specific email.
+ * Loads a user session from consolidated v4 storage, migrating legacy v3 keys seamlessly if present.
  */
 export function loadUserProgress(targetEmail?: string): FullUserSession {
   const fallbackEmail = targetEmail || DEFAULT_USER_EMAIL;
@@ -273,42 +395,34 @@ export function loadUserProgress(targetEmail?: string): FullUserSession {
   }
 
   try {
-    // Check if targetEmail requested or active email stored
-    const activeEmail = targetEmail || localStorage.getItem(`${STORAGE_KEY}_active_email`) || DEFAULT_USER_EMAIL;
-    const accountKey = `kigo_account_${activeEmail.trim().toLowerCase()}`;
-    const accountData = localStorage.getItem(accountKey);
+    const activeEmail =
+      targetEmail ||
+      localStorage.getItem(ACTIVE_EMAIL_KEY) ||
+      localStorage.getItem(`${STORAGE_KEY}_active_email`) ||
+      DEFAULT_USER_EMAIL;
+    const normalizedEmail = activeEmail.trim().toLowerCase();
 
-    if (accountData) {
-      const parsed = JSON.parse(accountData);
-      if (parsed.stats) {
-        // Sanitize and ensure full fields
-        const st: UserStats = {
-          ...createDefaultStats(parsed.stats.email || activeEmail, parsed.stats.username),
-          ...parsed.stats,
-          level: calculateLevelInfo(parsed.stats.xp || 0).level,
-        };
-
-        const currentLang = st.selectedLanguage || 'es';
-        const langCompleted = st.completedLessonsByLang?.[currentLang] || parsed.completedLessonIds || [];
-        const loadedHistory = Array.isArray(parsed.lessonHistory) && parsed.lessonHistory.length > 0
-          ? parsed.lessonHistory
-          : synthesizeInitialHistory(langCompleted, currentLang);
-
-        return {
-          stats: st,
-          completedLessonIds: langCompleted,
-          vocabularyCards: parsed.vocabularyCards || INITIAL_VOCABULARY_CARDS,
-          quests: parsed.quests || INITIAL_DAILY_QUESTS,
-          achievements: parsed.achievements || INITIAL_ACHIEVEMENTS,
-          leaderboard: parsed.leaderboard || INITIAL_LEADERBOARD,
-          hasClaimedMysteryChest: Boolean(parsed.hasClaimedMysteryChest),
-          weeklyChallenges: syncWeeklyState(parsed.weeklyChallenges),
-          lessonHistory: loadedHistory,
-        };
+    // 1. Consolidated v4 storage
+    const v4Data = localStorage.getItem(`${ACCOUNT_PREFIX_V4}${normalizedEmail}`);
+    if (v4Data) {
+      const parsed = JSON.parse(v4Data);
+      if (parsed?.stats) {
+        return sanitizeLoadedAccount(parsed, activeEmail);
       }
     }
 
-    // Otherwise try legacy/active keys
+    // 2. Migrate legacy account archive key
+    const legacyAccountData = localStorage.getItem(`kigo_account_${normalizedEmail}`);
+    if (legacyAccountData) {
+      const parsed = JSON.parse(legacyAccountData);
+      if (parsed?.stats) {
+        const migrated = sanitizeLoadedAccount(parsed, activeEmail);
+        saveUserProgress(migrated);
+        return migrated;
+      }
+    }
+
+    // 3. Migrate fragmented v3 keys
     const savedStats = localStorage.getItem(`${STORAGE_KEY}_stats`);
     if (savedStats) {
       const st: UserStats = JSON.parse(savedStats);
@@ -318,7 +432,8 @@ export function loadUserProgress(targetEmail?: string): FullUserSession {
 
       const currentLang = st.selectedLanguage || 'es';
       const savedCompleted = localStorage.getItem(`${STORAGE_KEY}_completed_lessons`);
-      const completedList: string[] = st.completedLessonsByLang[currentLang] || (savedCompleted ? JSON.parse(savedCompleted) : []);
+      const completedList: string[] =
+        st.completedLessonsByLang[currentLang] || (savedCompleted ? JSON.parse(savedCompleted) : []);
 
       let vocab = INITIAL_VOCABULARY_CARDS;
       let quests = INITIAL_DAILY_QUESTS;
@@ -349,7 +464,7 @@ export function loadUserProgress(targetEmail?: string): FullUserSession {
         history = synthesizeInitialHistory(completedList, currentLang);
       }
 
-      return {
+      const migrated: FullUserSession = {
         stats: st,
         completedLessonIds: completedList,
         vocabularyCards: vocab,
@@ -360,12 +475,13 @@ export function loadUserProgress(targetEmail?: string): FullUserSession {
         weeklyChallenges: weekly,
         lessonHistory: history,
       };
+      saveUserProgress(migrated);
+      return migrated;
     }
   } catch (err) {
     console.warn('Failed to load user progress, using fresh default:', err);
   }
 
-  // Brand new fresh session
   const defaultSt = createDefaultStats(fallbackEmail);
   return {
     stats: defaultSt,

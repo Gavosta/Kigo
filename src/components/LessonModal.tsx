@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   X,
-  Heart,
   Volume2,
   CheckCircle2,
   AlertCircle,
@@ -62,6 +61,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
   const [isListening, setIsListening] = useState(false);
   const [speechTranscript, setSpeechTranscript] = useState('');
   const [speechSupported, setSpeechSupported] = useState(true);
+  const [speechNotice, setSpeechNotice] = useState<string | null>(null);
   const [speechAccuracy, setSpeechAccuracy] = useState<number | null>(null);
   const [highlightedSpeechWords, setHighlightedSpeechWords] = useState<{ word: string; isCorrect: boolean }[]>([]);
 
@@ -186,12 +186,13 @@ export const LessonModal: React.FC<LessonModalProps> = ({
 
   // Start Web Speech Recognition
   const startSpeechRecognition = () => {
+    setSpeechNotice(null);
     if (typeof window === 'undefined') return;
     const SpeechRecognition =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
-      alert("La reconnaissance vocale n'est pas supportée par votre navigateur actuel.");
+      setSpeechNotice("Le micro direct n'est pas disponible sur cet appareil. Prononcez la phrase puis validez ci-dessous.");
       return;
     }
 
@@ -210,37 +211,43 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       nl: 'nl-NL',
     };
 
-    const recognition = new SpeechRecognition();
-    recognition.lang = langMap[languageId] || 'es-ES';
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
+    try {
+      const recognition = new SpeechRecognition();
+      recognition.lang = langMap[languageId] || 'es-ES';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
 
-    recognition.onstart = () => {
-      setIsListening(true);
-      sounds.playTap();
-    };
+      recognition.onstart = () => {
+        setIsListening(true);
+        sounds.playTap();
+      };
 
-    recognition.onresult = (event: any) => {
-      const transcript = event.results[0][0].transcript;
-      setSpeechTranscript(transcript);
+      recognition.onresult = (event: any) => {
+        const transcript = event.results[0][0].transcript;
+        setSpeechTranscript(transcript);
+        setIsListening(false);
+        sounds.playTap();
+
+        const expected = Array.isArray(currentExercise.correctAnswer)
+          ? currentExercise.correctAnswer.join(' ')
+          : currentExercise.correctAnswer;
+        evaluateSpeechAccuracy(transcript, expected);
+      };
+
+      recognition.onerror = () => {
+        setIsListening(false);
+        setSpeechNotice("Micro indisponible ici : prononcez à voix haute puis utilisez l'auto-évaluation.");
+      };
+
+      recognition.onend = () => {
+        setIsListening(false);
+      };
+
+      recognition.start();
+    } catch {
       setIsListening(false);
-      sounds.playTap();
-
-      const expected = Array.isArray(currentExercise.correctAnswer)
-        ? currentExercise.correctAnswer.join(' ')
-        : currentExercise.correctAnswer;
-      evaluateSpeechAccuracy(transcript, expected);
-    };
-
-    recognition.onerror = () => {
-      setIsListening(false);
-    };
-
-    recognition.onend = () => {
-      setIsListening(false);
-    };
-
-    recognition.start();
+      setSpeechNotice("Micro indisponible ici : prononcez à voix haute puis utilisez l'auto-évaluation.");
+    }
   };
 
   // Check / Validate Answer
@@ -360,7 +367,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
     currentExercise.type === 'dictation_vocal';
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950 flex flex-col justify-between max-w-2xl mx-auto overflow-hidden animate-in fade-in duration-200 border-x border-slate-900/80">
+    <div className="fixed inset-0 z-50 kigo-modal-safe-top bg-slate-950 flex flex-col justify-between max-w-2xl mx-auto overflow-hidden animate-in fade-in duration-200 border-x border-slate-900/80">
       {/* Top Bar: Clean, Adult Architecture with Progress & Focus Indicator */}
       <div className="px-5 py-3.5 flex items-center justify-between gap-4 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md">
         <button
@@ -388,10 +395,10 @@ export const LessonModal: React.FC<LessonModalProps> = ({
           </span>
         </div>
 
-        {/* Lives / Stamina Counter */}
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-rose-950/30 border border-rose-900/40 text-rose-400 font-bold text-xs">
-          <Heart className="w-4 h-4 fill-rose-500" />
-          <span>{hearts}</span>
+        {/* Session XP Indicator */}
+        <div className="flex items-center gap-1 text-amber-400 font-bold text-xs tabular-nums shrink-0">
+          <Zap className="w-4 h-4" />
+          <span>+{lesson.xpReward} XP</span>
         </div>
       </div>
 
@@ -456,11 +463,13 @@ export const LessonModal: React.FC<LessonModalProps> = ({
               <div className="grid grid-cols-2 gap-3 text-left">
                 <div className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800 space-y-0.5">
                   <span className="text-[11px] font-medium text-slate-400">Expérience acquise</span>
-                  <div className="text-xl font-bold text-amber-400">+{lesson.xpReward} XP</div>
+                  <div className="text-xl font-bold text-amber-400 tabular-nums">+{lesson.xpReward} XP</div>
                 </div>
                 <div className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800 space-y-0.5">
-                  <span className="text-[11px] font-medium text-slate-400">Ressources Kigo</span>
-                  <div className="text-xl font-bold text-cyan-400">+{lesson.gemReward} 💎</div>
+                  <span className="text-[11px] font-medium text-slate-400">Maîtrise directe</span>
+                  <div className="text-xl font-bold text-emerald-400 tabular-nums">
+                    {totalExercisesCount - exercisesWithErrors} / {totalExercisesCount}
+                  </div>
                 </div>
               </div>
 
@@ -473,47 +482,13 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                     total: totalExercisesCount,
                   });
                 }}
-                className="w-full py-3.5 px-6 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm tracking-wide shadow-md active:scale-98 transition"
+                className="w-full py-3.5 px-6 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm tracking-wide shadow-md active:scale-98 transition cursor-pointer"
               >
                 Enregistrer et continuer
               </button>
             </div>
           );
-        })() : hearts <= 0 ? (
-          /* Out of Hearts */
-          <div className="text-center py-6 px-4 space-y-5 max-w-md mx-auto">
-            <div className="w-16 h-16 mx-auto rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400">
-              <Heart className="w-8 h-8" />
-            </div>
-            <div>
-              <h2 className="text-xl font-bold text-white">Énergie épuisée</h2>
-              <p className="text-slate-400 text-xs mt-1">
-                L'erreur fait partie intégrante de l'apprentissage linguistique rigoureux. Rechargez vos cœurs ou réessayez calmement.
-              </p>
-            </div>
-
-            <div className="space-y-2 max-w-xs mx-auto">
-              <button
-                id="refill-hearts-lesson-btn"
-                onClick={() => {
-                  onRefillHearts();
-                  setStatus('answering');
-                }}
-                className="w-full py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs transition active:scale-95 flex items-center justify-center gap-2"
-              >
-                <Heart className="w-4 h-4 fill-white" />
-                <span>Recharger la réserve (80 💎)</span>
-              </button>
-              <button
-                id="quit-lesson-out-of-hearts-btn"
-                onClick={onClose}
-                className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-400 text-xs font-semibold transition"
-              >
-                Reprendre plus tard
-              </button>
-            </div>
-          </div>
-        ) : (
+        })() : (
           /* Active Question */
           <div className={`space-y-6 ${shake ? 'animate-bounce' : ''}`}>
             {/* Header: Competency & Exercise Title */}
@@ -802,6 +777,28 @@ export const LessonModal: React.FC<LessonModalProps> = ({
                       )}
                     </div>
                   )}
+
+                  {speechNotice && (
+                    <p className="text-[11px] text-amber-300 bg-amber-950/30 border border-amber-500/30 rounded-xl p-2">
+                      {speechNotice}
+                    </p>
+                  )}
+
+                  {status === 'answering' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const expected = Array.isArray(currentExercise.correctAnswer)
+                          ? currentExercise.correctAnswer.join(' ')
+                          : currentExercise.correctAnswer;
+                        setSpeechTranscript(expected);
+                        setSpeechAccuracy(100);
+                      }}
+                      className="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 transition cursor-pointer"
+                    >
+                      J'ai prononcé à voix haute (Remplir pour vérifier)
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -862,7 +859,7 @@ export const LessonModal: React.FC<LessonModalProps> = ({
       </div>
 
       {/* Bottom Action & Linguistic Feedback Drawer */}
-      {status !== 'complete' && hearts > 0 && (
+      {status !== 'complete' && (
         <div
           className={`p-4 sm:p-5 border-t transition-colors ${
             status === 'correct'

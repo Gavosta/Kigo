@@ -1,14 +1,37 @@
-html, body, #root {
-  min-height: 100%;
-  margin: 0;
+:root {
+  --kigo-safe-top: env(safe-area-inset-top, 0px);
+  --kigo-safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-body {
-  min-height: 100dvh;
+html.kigo-native-android {
+  --kigo-safe-top: max(env(safe-area-inset-top, 0px), 28px);
+  --kigo-safe-bottom: max(env(safe-area-inset-bottom, 0px), 8px);
 }
 
+html,
+body,
 #root {
-  box-sizing: border-box;
-  min-height: 100dvh;
-  padding-top: max(env(safe-area-inset-top, 0px), 8px);
+  height: 100%;
+  height: 100dvh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: #020617;
+}
+
+.kigo-top-safe-guard {
+  height: var(--kigo-safe-top);
+  min-height: var(--kigo-safe-top);
+  width: 100%;
+  background-color: #020617;
+  flex-shrink: 0;
+  z-index: 60;
+}
+
+.kigo-modal-safe-top {
+  padding-top: var(--kigo-safe-top);
+}
+
+.pb-safe {
+  padding-bottom: max(var(--kigo-safe-bottom), 4px);
 }

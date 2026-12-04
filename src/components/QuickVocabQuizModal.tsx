@@ -258,8 +258,8 @@ export const QuickVocabQuizModal: React.FC<QuickVocabQuizModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-200">
-      <div className="w-full max-w-lg bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 kigo-modal-safe-top overflow-y-auto animate-in fade-in duration-200">
+      <div className="w-full max-w-lg bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
         {/* Header Bar */}
         <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/90">
           <div className="flex items-center gap-2.5">
@@ -482,11 +482,11 @@ export const QuickVocabQuizModal: React.FC<QuickVocabQuizModalProps> = ({
               <div className="grid grid-cols-2 gap-3 text-left">
                 <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800">
                   <span className="text-[11px] text-slate-400 block font-medium">XP Gagné</span>
-                  <span className="text-base font-bold text-amber-400">+{Math.max(10, score * 6)} XP</span>
+                  <span className="text-base font-bold text-amber-400 tabular-nums">+{Math.max(10, score * 6)} XP</span>
                 </div>
                 <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800">
-                  <span className="text-[11px] text-slate-400 block font-medium">Gemmes Kigo</span>
-                  <span className="text-base font-bold text-cyan-400">+{score >= 4 ? 10 : 5} 💎</span>
+                  <span className="text-[11px] text-slate-400 block font-medium">Termes validés</span>
+                  <span className="text-base font-bold text-emerald-400 tabular-nums">{masteredThisSession.length} acquis</span>
                 </div>
               </div>
 

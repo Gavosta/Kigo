@@ -1,23 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react';
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 import {
   Mic,
   MicOff,
   Send,
-  Volume2,
   Sparkles,
   Bot,
   Globe,
-  RotateCcw,
-  CheckCircle2,
-  HelpCircle,
   Zap,
 } from 'lucide-react';
-import { ConversationMessage, ConversationScenario, SupportedLanguageId } from '../types';
+import { ConversationMessage, SupportedLanguageId } from '../types';
 import { CONVERSATION_SCENARIOS, SUPPORTED_LANGUAGES } from '../data/learningData';
 import { sounds, speakText } from '../utils/audio';
 import { DualSpeedSpeaker } from './DualSpeedSpeaker';
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
 interface AIConversationViewProps {
   languageId: SupportedLanguageId;
@@ -44,34 +40,33 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<any>(null);
 
-  const activeScenario = CONVERSATION_SCENARIOS.find((s) => s.id === selectedScenarioId) || CONVERSATION_SCENARIOS[0];
+  const activeScenario =
+    CONVERSATION_SCENARIOS.find((s) => s.id === selectedScenarioId) || CONVERSATION_SCENARIOS[0];
 
-  // Initialize scenario messages when scenario or language changes
   useEffect(() => {
-    const initial = activeScenario.initialKigoMessage[languageId] || activeScenario.initialKigoMessage.es;
+    const initial =
+      activeScenario.initialKigoMessage[languageId] || activeScenario.initialKigoMessage.es;
     const initialMsg: ConversationMessage = {
       id: 'init-msg',
       sender: 'kigo',
       text: initial.text,
       translation: initial.translation,
       suggestions: initial.suggestions,
-      timestamp: 'À l\'instant',
+      timestamp: "À l'instant",
     };
     setMessages([initialMsg]);
     setShowTranslations({});
 
-    // Pronounce the initial greeting
-    setTimeout(() => {
+    const timer = setTimeout(() => {
       speakText(initial.text, languageId);
-    }, 400);
-  }, [selectedScenarioId, languageId]);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [selectedScenarioId, languageId, activeScenario]);
 
-  // Scroll to bottom whenever messages update
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isTyping]);
 
-  // Handle Speech Recognition
   const toggleSpeechRecognition = () => {
     sounds.playTap();
     setSpeechError(null);
@@ -88,7 +83,9 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
-      setSpeechError("Reconnaissance vocale non supportée par votre navigateur. Vous pouvez saisir votre message au clavier.");
+      setSpeechError(
+        'Reconnaissance vocale indisponible sur cet appareil. Saisissez votre phrase au clavier.'
+      );
       return;
     }
 
@@ -103,6 +100,12 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
         it: 'it-IT',
         de: 'de-DE',
         fr: 'fr-FR',
+        pt: 'pt-BR',
+        zh: 'zh-CN',
+        ar: 'ar-SA',
+        ru: 'ru-RU',
+        ko: 'ko-KR',
+        nl: 'nl-NL',
       };
 
       recognition.lang = langCodes[languageId] || 'es-ES';
@@ -121,7 +124,6 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
       };
 
       recognition.onerror = (event: any) => {
-        console.warn('Speech recognition error:', event.error);
         setIsListening(false);
         if (event.error === 'not-allowed') {
           setSpeechError("Veuillez autoriser l'accès au microphone.");
@@ -133,13 +135,11 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
       };
 
       recognition.start();
-    } catch (err) {
-      console.error(err);
+    } catch {
       setIsListening(false);
     }
   };
 
-  // Send message to Kigo AI
   const handleSendMessage = async (textToSend?: string) => {
     const text = (textToSend || inputText).trim();
     if (!text || isTyping) return;
@@ -150,7 +150,7 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
       id: `user-${Date.now()}`,
       sender: 'user',
       text,
-      timestamp: 'À l\'instant',
+      timestamp: "À l'instant",
     };
 
     const newHistory = [...messages, userMsg];
@@ -167,7 +167,7 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
           language: currentLang.name,
           scenario: activeScenario.title,
           userLevel,
-          history: newHistory.slice(-5).map((m) => ({ sender: m.sender, text: m.text })),
+          history: newHistory.slice(-16).map((m) => ({ sender: m.sender, text: m.text })),
         }),
       });
 
@@ -184,28 +184,22 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
         translation: data.translation,
         correction: data.correction,
         suggestions: data.suggestions,
-        timestamp: 'À l\'instant',
+        timestamp: "À l'instant",
       };
 
       setMessages((prev) => [...prev, kigoMsg]);
       sounds.playGems();
-
-      // Trigger text to speech for AI answer
       speakText(data.reply, languageId);
-
-      // Award gamification rewards
-      onAwardXp(data.xpAwarded || 15);
+      onAwardXp(data.xpAwarded || 20);
       onIncrementAIQuest();
-    } catch (err) {
-      console.error(err);
-      // Fallback friendly message
+    } catch {
       const fallbackMsg: ConversationMessage = {
         id: `kigo-${Date.now()}`,
         sender: 'kigo',
-        text: "¡Muy bien! Sigamos practicando juntos.",
-        translation: "Très bien ! Continuons à nous entraîner ensemble.",
-        suggestions: ["De acuerdo", "¿Qué más?", "¡Gracias!"],
-        timestamp: 'À l\'instant',
+        text: '¡Muy bien! Sigamos practicando juntos.',
+        translation: 'Très bien ! Continuons à nous entraîner ensemble.',
+        suggestions: ['De acuerdo', '¿Qué más?', '¡Gracias!'],
+        timestamp: "À l'instant",
       };
       setMessages((prev) => [...prev, fallbackMsg]);
       onAwardXp(10);
@@ -223,28 +217,27 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-125px)] max-w-md mx-auto bg-slate-950">
-      {/* Top Scenario & Level Switcher */}
-      <div className="bg-slate-900 border-b border-slate-800 p-3 shrink-0">
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-violet-500/20 border border-violet-500/30 flex items-center justify-center text-violet-400">
-              <Bot className="w-4 h-4" />
+    <div className="flex flex-col w-full h-full bg-slate-900/80 rounded-3xl border border-slate-800 overflow-hidden shadow-xl">
+      {/* En-tête Tuteur & Scénarios */}
+      <div className="bg-slate-900 border-b border-slate-800 p-3.5 sm:p-4 space-y-3 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-violet-500/15 border border-violet-500/30 flex items-center justify-center text-violet-300 shrink-0">
+              <Bot className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-xs font-bold text-white flex items-center gap-1.5">
-                Kigo Tutor IA
-                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-black">
-                  EN DIRECT
-                </span>
-              </h2>
-              <p className="text-[10px] text-slate-400">Pratique orale & écrite en {currentLang.name}</p>
+              <h1 className="font-display text-sm sm:text-base font-bold text-white">
+                Tuteur Kigo
+              </h1>
+              <p className="text-xs text-slate-400">
+                Dialogue immersif · Français → {currentLang.name}
+              </p>
             </div>
           </div>
 
-          {/* Level selector */}
-          <div className="flex items-center bg-slate-800 p-0.5 rounded-xl border border-slate-700 text-[10px]">
-            {(['débutant', 'intermédiaire'] as const).map((lvl) => (
+          {/* Sélecteur de niveau */}
+          <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs">
+            {(['débutant', 'intermédiaire', 'avancé'] as const).map((lvl) => (
               <button
                 key={lvl}
                 id={`level-btn-${lvl}`}
@@ -252,20 +245,20 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
                   sounds.playTap();
                   setUserLevel(lvl);
                 }}
-                className={`px-2 py-1 rounded-lg capitalize font-bold transition ${
+                className={`min-h-[34px] px-2.5 py-1 rounded-lg capitalize font-bold transition cursor-pointer ${
                   userLevel === lvl
-                    ? 'bg-violet-600 text-white shadow-sm'
+                    ? 'bg-violet-600 text-white'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                {lvl}
+                {lvl === 'intermédiaire' ? 'Inter.' : lvl}
               </button>
             ))}
           </div>
         </div>
 
-        {/* Scenarios pills */}
-        <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+        {/* Scénarios */}
+        <div className="flex gap-2 overflow-x-auto pb-0.5 scrollbar-none">
           {CONVERSATION_SCENARIOS.map((sc) => {
             const isSelected = sc.id === selectedScenarioId;
             return (
@@ -276,10 +269,10 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
                   sounds.playTap();
                   setSelectedScenarioId(sc.id);
                 }}
-                className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold whitespace-nowrap transition border ${
+                className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition border cursor-pointer ${
                   isSelected
-                    ? 'bg-violet-500/20 border-violet-500 text-violet-300'
-                    : 'bg-slate-800/80 border-slate-700/60 text-slate-300 hover:bg-slate-800'
+                    ? 'bg-violet-500/20 border-violet-400 text-violet-200'
+                    : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
                 }`}
               >
                 {sc.title}
@@ -289,8 +282,8 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
         </div>
       </div>
 
-      {/* Messages Scroll Area */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      {/* Fil de discussion */}
+      <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-slate-950/60">
         {messages.map((msg) => {
           const isUser = msg.sender === 'user';
           const isTranslated = showTranslations[msg.id];
@@ -298,14 +291,13 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
           return (
             <div
               key={msg.id}
-              className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} space-y-1`}
+              className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} space-y-1.5`}
             >
-              {/* Message bubble */}
               <div
-                className={`max-w-[85%] rounded-2xl p-3.5 shadow-sm text-sm ${
+                className={`max-w-[88%] sm:max-w-[75%] rounded-2xl p-3.5 text-sm ${
                   isUser
-                    ? 'bg-emerald-600 text-white rounded-br-xs'
-                    : 'bg-slate-900 border border-slate-800 text-slate-100 rounded-bl-xs'
+                    ? 'bg-emerald-600 text-white rounded-br-sm'
+                    : 'bg-slate-900 border border-slate-800 text-slate-100 rounded-bl-sm'
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
@@ -321,48 +313,44 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
                   )}
                 </div>
 
-                {/* Translation display */}
                 {!isUser && msg.translation && isTranslated && (
-                  <div className="mt-2 pt-2 border-t border-slate-800 text-xs text-slate-400 italic">
-                    🇫🇷 {msg.translation}
+                  <div className="mt-2 pt-2 border-t border-slate-800 text-xs text-slate-400">
+                    {msg.translation}
                   </div>
                 )}
               </div>
 
-              {/* Translation toggle button */}
               {!isUser && msg.translation && (
                 <button
                   id={`translate-toggle-${msg.id}`}
                   onClick={() => toggleTranslation(msg.id)}
-                  className="text-[10px] text-slate-400 hover:text-slate-200 px-2 py-0.5 flex items-center gap-1 font-semibold"
+                  className="text-[11px] text-slate-400 hover:text-slate-200 px-1.5 py-0.5 flex items-center gap-1 font-semibold cursor-pointer"
                 >
-                  <Globe className="w-3 h-3" />
+                  <Globe className="w-3.5 h-3.5" />
                   <span>{isTranslated ? 'Masquer la traduction' : 'Voir la traduction'}</span>
                 </button>
               )}
 
-              {/* Real-time Grammar Correction Card */}
               {msg.correction && (
-                <div className="max-w-[85%] bg-amber-500/10 border border-amber-500/30 rounded-xl p-2.5 text-xs text-amber-300 flex items-start gap-2 animate-in fade-in">
+                <div className="max-w-[88%] sm:max-w-[75%] bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-xs text-amber-200 flex items-start gap-2">
                   <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                   <div>
-                    <div className="font-bold text-amber-200">Conseil de Kigo</div>
-                    <div>{msg.correction}</div>
+                    <div className="font-bold text-amber-300">Conseil de Kigo</div>
+                    <div className="mt-0.5 leading-relaxed">{msg.correction}</div>
                   </div>
                 </div>
               )}
 
-              {/* Quick suggestion reply chips from Kigo */}
               {!isUser && msg.suggestions && msg.suggestions.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1.5 max-w-[90%]">
+                <div className="flex flex-wrap gap-1.5 pt-1 max-w-[92%]">
                   {msg.suggestions.map((sugg, i) => (
                     <button
                       key={i}
                       id={`suggestion-${msg.id}-${i}`}
                       onClick={() => handleSendMessage(sugg)}
-                      className="text-[11px] px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium transition active:scale-95 text-left"
+                      className="min-h-[36px] text-xs px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-medium transition active:scale-95 text-left cursor-pointer"
                     >
-                      💬 {sugg}
+                      {sugg}
                     </button>
                   ))}
                 </div>
@@ -371,27 +359,27 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
           );
         })}
 
-        {/* AI Typing indicator */}
         {isTyping && (
-          <div className="flex items-center gap-2 text-xs text-slate-400 bg-slate-900 border border-slate-800 rounded-2xl px-3 py-2 w-fit">
+          <div className="flex items-center gap-2 text-xs text-slate-400 bg-slate-900 border border-slate-800 rounded-2xl px-3.5 py-2.5 w-fit">
             <Bot className="w-4 h-4 text-violet-400 animate-spin" />
-            <span>Kigo rédige sa réponse en {currentLang.name}...</span>
+            <span>Kigo prépare sa réponse en {currentLang.name}...</span>
           </div>
         )}
 
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Speech error alert if any */}
       {speechError && (
-        <div className="px-4 py-1.5 bg-rose-500/10 border-t border-rose-500/20 text-[11px] text-rose-300 flex items-center justify-between">
+        <div className="px-4 py-2 bg-rose-500/10 border-t border-rose-500/20 text-xs text-rose-300 flex items-center justify-between gap-2">
           <span>{speechError}</span>
-          <button onClick={() => setSpeechError(null)} className="font-bold underline">OK</button>
+          <button onClick={() => setSpeechError(null)} className="font-bold underline shrink-0">
+            Fermer
+          </button>
         </div>
       )}
 
-      {/* Input Bar with Voice Recognition & Text */}
-      <div className="p-3 bg-slate-900 border-t border-slate-800">
+      {/* Zone de saisie */}
+      <div className="p-3 sm:p-4 bg-slate-900 border-t border-slate-800">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -399,22 +387,20 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
           }}
           className="flex items-center gap-2"
         >
-          {/* Mic voice record button */}
           <button
             type="button"
             id="voice-recognition-mic-btn"
             onClick={toggleSpeechRecognition}
-            className={`p-3 rounded-2xl transition-all duration-200 active:scale-95 ${
+            className={`min-w-[46px] min-h-[46px] rounded-2xl flex items-center justify-center transition active:scale-95 cursor-pointer shrink-0 ${
               isListening
-                ? 'bg-rose-500 text-white animate-pulse ring-4 ring-rose-500/30'
+                ? 'bg-rose-500 text-white'
                 : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'
             }`}
-            title={isListening ? 'Arrêter l\'écoute' : 'Parler au micro'}
+            title={isListening ? "Arrêter l'écoute" : 'Parler au micro'}
           >
             {isListening ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
           </button>
 
-          {/* Text Input */}
           <input
             type="text"
             id="ai-conversation-input"
@@ -425,23 +411,22 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
                 ? 'Parlez maintenant dans le micro...'
                 : `Écrivez en ${currentLang.name}...`
             }
-            className="flex-1 bg-slate-800 border border-slate-700 rounded-2xl px-3.5 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-violet-500 focus:ring-1 focus:ring-violet-500 transition"
+            className="flex-1 min-h-[46px] bg-slate-950 border border-slate-800 rounded-2xl px-4 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-violet-500"
           />
 
-          {/* Send button */}
           <button
             type="submit"
             id="send-ai-message-btn"
             disabled={!inputText.trim() || isTyping}
-            className="p-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:hover:bg-emerald-500 text-slate-950 font-bold transition active:scale-95 shadow-md shadow-emerald-500/20"
+            className="min-w-[46px] min-h-[46px] rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:hover:bg-emerald-500 text-slate-950 flex items-center justify-center transition active:scale-95 cursor-pointer shrink-0"
           >
             <Send className="w-5 h-5" />
           </button>
         </form>
-        <div className="flex items-center justify-between text-[10px] text-slate-400 px-1 pt-1.5">
-          <span>+20 XP par échange avec Kigo</span>
+        <div className="flex items-center justify-between text-[11px] text-slate-400 px-1 pt-2">
+          <span>+20 XP par échange avec le tuteur</span>
           <span className="flex items-center gap-1">
-            <Zap className="w-3 h-3 text-amber-400" /> Mode conversation active
+            <Zap className="w-3.5 h-3.5 text-amber-400" /> Réponses adaptées à votre niveau
           </span>
         </div>
       </div>

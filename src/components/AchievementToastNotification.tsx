@@ -17,7 +17,7 @@ export const AchievementToastNotification: React.FC<AchievementToastNotification
   return (
     <div
       id="achievement-toast-banner"
-      className="fixed top-14 left-1/2 -translate-x-1/2 z-50 max-w-sm w-[92%] sm:w-auto px-4 py-3 rounded-2xl bg-slate-900/95 border-2 border-amber-400 text-white shadow-2xl backdrop-blur-md flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-4 animate-gold-aura cursor-pointer group"
+      className="fixed top-[calc(var(--kigo-safe-top)+4rem)] left-1/2 -translate-x-1/2 z-50 max-w-sm w-[92%] sm:w-auto px-4 py-3 rounded-2xl bg-slate-900/95 border-2 border-amber-400 text-white shadow-2xl backdrop-blur-md flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-4 animate-gold-aura cursor-pointer group"
       onClick={() => {
         sounds.playTap();
         onOpenModal();
@@ -25,7 +25,7 @@ export const AchievementToastNotification: React.FC<AchievementToastNotification
     >
       <div className="flex items-center gap-3">
         <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400 flex items-center justify-center text-amber-300 shrink-0">
-          <Trophy className="w-5 h-5 text-amber-400 fill-amber-400 animate-bounce" />
+          <Trophy className="w-5 h-5 text-amber-400 fill-amber-400" />
         </div>
         <div>
           <div className="flex items-center gap-1.5">
@@ -37,8 +37,8 @@ export const AchievementToastNotification: React.FC<AchievementToastNotification
           <h4 className="text-xs font-bold text-white group-hover:text-amber-200 transition">
             {achievement.title}
           </h4>
-          <span className="text-[10px] text-cyan-300 font-bold">
-            +{achievement.rewardGems || 50} 💎 • +{achievement.rewardXp || 80} XP
+          <span className="text-[10px] text-amber-300 font-bold tabular-nums">
+            Palier {achievement.tier} · +{achievement.rewardXp || 80} XP
           </span>
         </div>
       </div>

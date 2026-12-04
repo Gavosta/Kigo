@@ -356,14 +356,11 @@ export const LessonHistoryModal: React.FC<LessonHistoryModalProps> = ({
 
                   {/* Footer: Rewards gained */}
                   <div className="flex items-center justify-between pt-1 border-t border-slate-900/90 text-xs">
-                    <span className="text-[11px] text-slate-500">Récompenses obtenues</span>
+                    <span className="text-[11px] text-slate-500">Récompense obtenue</span>
                     <div className="flex items-center gap-3 font-black text-[11px]">
-                      <span className="text-amber-400 flex items-center gap-0.5">
+                      <span className="text-amber-400 flex items-center gap-0.5 tabular-nums">
                         <Zap className="w-3 h-3 fill-amber-400" />
                         +{item.xpEarned} XP
-                      </span>
-                      <span className="text-cyan-400 flex items-center gap-0.5">
-                        +{item.gemsEarned} 💎
                       </span>
                     </div>
                   </div>

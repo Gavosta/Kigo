@@ -8,7 +8,6 @@ import {
   AlertCircle,
   Volume2,
   ArrowRight,
-  Gem,
   Zap,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
@@ -125,23 +124,23 @@ export const RecapLevelModal: React.FC<RecapLevelModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md overflow-y-auto animate-in fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 kigo-modal-safe-top bg-slate-950/85 backdrop-blur-md overflow-y-auto animate-in fade-in">
       <div className="relative w-full max-w-lg bg-slate-900 border-2 border-amber-500/60 rounded-3xl shadow-2xl overflow-hidden flex flex-col my-auto animate-gold-aura">
         {/* Top Header */}
         <div className="p-4 border-b border-amber-500/30 bg-gradient-to-r from-amber-950/70 via-slate-900 to-indigo-950/60 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-400 flex items-center justify-center text-amber-300 shadow-md">
-              <Crown className="w-5 h-5 text-amber-400 fill-amber-400 animate-bounce" />
+              <Crown className="w-5 h-5 text-amber-400 fill-amber-400" />
             </div>
             <div>
               <div className="flex items-center gap-1.5">
                 <span className="text-[10px] font-black uppercase tracking-wider text-amber-300">
-                  Niveau de Récapitulation • Palier {level}
+                  Récapitulatif d'Apprentissage
                 </span>
                 <Sparkles className="w-3 h-3 text-amber-400" />
               </div>
               <h3 className="text-sm sm:text-base font-black text-white">
-                {threshold?.recapTitle || `Grand Bilan du Niveau ${level}`}
+                {threshold?.recapTitle || `Grand Bilan de Révision`}
               </h3>
             </div>
           </div>
@@ -333,20 +332,20 @@ export const RecapLevelModal: React.FC<RecapLevelModalProps> = ({
           /* ========================================================================= */
           <div className="p-6 text-center space-y-6">
             <div className="relative my-2 flex justify-center">
-              <div className="w-24 h-24 rounded-full bg-gradient-to-tr from-amber-500/30 via-yellow-400/20 to-amber-300/30 border-2 border-amber-400 flex items-center justify-center shadow-2xl shadow-amber-500/40 ring-8 ring-amber-500/10 animate-bounce">
+              <div className="w-24 h-24 rounded-full bg-gradient-to-tr from-amber-500/30 via-yellow-400/20 to-amber-300/30 border-2 border-amber-400 flex items-center justify-center shadow-2xl shadow-amber-500/40 ring-8 ring-amber-500/10">
                 <Crown className="w-12 h-12 text-amber-400 fill-amber-400" />
               </div>
             </div>
 
             <div className="space-y-1.5">
               <span className="text-[11px] font-black uppercase tracking-wider text-amber-300 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-500/40 inline-block">
-                Bilan des 5 Niveaux Validé !
+                Bilan d'Apprentissage Validé !
               </span>
               <h3 className="text-xl sm:text-2xl font-black text-white">
-                Félicitations pour le Niveau {level} !
+                Félicitations pour cette révision !
               </h3>
               <p className="text-xs sm:text-sm text-slate-300 max-w-sm mx-auto leading-relaxed">
-                Vous avez réussi avec brio la récapitulation du palier {level}. Vos acquis sont désormais solidement consolidés !
+                Vous avez réussi avec brio ce grand récapitulatif mixte. Vos acquis sont désormais solidement consolidés !
               </p>
             </div>
 
@@ -360,13 +359,15 @@ export const RecapLevelModal: React.FC<RecapLevelModalProps> = ({
               </div>
 
               <div className="grid grid-cols-2 gap-3 pt-1">
-                <div className="p-3 rounded-xl bg-cyan-950/40 border border-cyan-500/30 flex items-center justify-center gap-2">
-                  <Gem className="w-5 h-5 text-cyan-400 fill-cyan-400" />
-                  <span className="text-base font-black text-cyan-300">+{rewardGems} 💎</span>
+                <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/30 flex items-center justify-center gap-2">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                  <span className="text-base font-black text-emerald-300 tabular-nums">
+                    {correctCount} / {exercises.length} réussis
+                  </span>
                 </div>
                 <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-500/30 flex items-center justify-center gap-2">
                   <Zap className="w-5 h-5 text-amber-400 fill-amber-400" />
-                  <span className="text-base font-black text-amber-300">+{rewardXp} XP</span>
+                  <span className="text-base font-black text-amber-300 tabular-nums">+{rewardXp} XP</span>
                 </div>
               </div>
             </div>
@@ -377,7 +378,7 @@ export const RecapLevelModal: React.FC<RecapLevelModalProps> = ({
               className="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-slate-950 font-black text-sm tracking-wide transition shadow-xl shadow-amber-500/30 active:scale-98 cursor-pointer flex items-center justify-center gap-2"
             >
               <Sparkles className="w-4 h-4 text-slate-950 fill-slate-950" />
-              <span>Encaisser & Valider le Niveau {level}</span>
+              <span>Encaisser & Valider le Récapitulatif</span>
             </button>
           </div>
         )}

@@ -121,7 +121,7 @@ export default function App() {
     setActiveRecapLevel(null);
 
     // Save and push to server DB immediately
-    syncNowWithDatabase({
+    void syncNowWithDatabase({
       stats: newStats,
       completedLessonIds,
       vocabularyCards,
@@ -134,7 +134,7 @@ export default function App() {
     });
 
     triggerAutoSaveToast(
-      `👑 Niveau de Récapitulation ${level} validé avec brio ! (+${rewardGems} 💎, +${rewardXp} XP)`
+      `Récapitulatif validé avec brio ! (+${rewardXp} XP)`
     );
   };
 
@@ -224,23 +224,33 @@ export default function App() {
         console.warn('Initial database fetch note:', err);
       });
 
-    // Handle beforeunload to guarantee zero progress loss on tab close
-    const handleBeforeUnload = () => {
-      syncNowWithDatabase({
-        stats,
-        completedLessonIds,
-        vocabularyCards,
-        quests,
-        achievements,
-        leaderboard,
-        hasClaimedMysteryChest,
-        weeklyChallenges: weeklyState,
-        lessonHistory,
-      });
+    // Handle pagehide & mobile app backgrounding to guarantee zero progress loss
+    const flushSyncKeepalive = () => {
+      void syncNowWithDatabase(
+        {
+          stats,
+          completedLessonIds,
+          vocabularyCards,
+          quests,
+          achievements,
+          leaderboard,
+          hasClaimedMysteryChest,
+          weeklyChallenges: weeklyState,
+          lessonHistory,
+        },
+        true
+      );
     };
-    window.addEventListener('beforeunload', handleBeforeUnload);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushSyncKeepalive();
+      }
+    };
+    window.addEventListener('pagehide', flushSyncKeepalive);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
-      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('pagehide', flushSyncKeepalive);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 
@@ -330,11 +340,10 @@ export default function App() {
       awardGems(totalGemsWon);
       awardXp(totalXpWon);
 
-      // Queue celebration modal and trigger toast
       setUnlockedAchievementQueue((q) => [...q, ...newlyUnlocked]);
       setCurrentAchievementCelebration((c) => c || newlyUnlocked[0]);
       triggerAchievementToast(newlyUnlocked[0]);
-      triggerAutoSaveToast(`🏆 ${newlyUnlocked.length} nouveau(x) succès débloqué(s) ! (+${totalGemsWon} 💎)`);
+      triggerAutoSaveToast(`${newlyUnlocked.length} nouveau(x) succès débloqué(s) (+${totalXpWon} XP)`);
     }
   }, [
     stats.streak,
@@ -665,7 +674,7 @@ export default function App() {
     setQuests((prev) =>
       prev.map((q) => (q.id === questId ? { ...q, claimed: true } : q))
     );
-    triggerAutoSaveToast(`Mission réclamée (+${quest.rewardGems} 💎) !`);
+    triggerAutoSaveToast(`Mission validée (+${quest.rewardXp} XP)`);
   };
 
   const handleRerollDailyQuests = () => {
@@ -674,7 +683,7 @@ export default function App() {
     const randomOffset = Math.floor(Math.random() * 10000) + 1;
     const freshQuests = generateDailyQuests(prefs, getTodayDateString(), randomOffset);
     setQuests(freshQuests);
-    triggerAutoSaveToast('Nouveaux défis quotidiens générés ! 🎲');
+    triggerAutoSaveToast('Nouveaux défis quotidiens générés');
   };
 
   const handlePracticeActivityCompleted = (activityType: 'dictation' | 'timed' | 'vocab_quiz') => {
@@ -692,7 +701,7 @@ export default function App() {
     if (!challenge || !challenge.completed || challenge.claimed) return;
 
     sounds.playGems();
-    awardGems(challenge.rewardGems);
+    awardXp(challenge.rewardGems || 100);
 
     setWeeklyState((prev) => ({
       ...prev,
@@ -700,7 +709,7 @@ export default function App() {
         c.id === challengeId ? { ...c, claimed: true } : c
       ),
     }));
-    triggerAutoSaveToast(`Défi hebdo validé (+${challenge.rewardGems} 💎) !`);
+    triggerAutoSaveToast(`Défi hebdo validé (+${challenge.rewardGems || 100} XP)`);
   };
 
   const handleClaimWeeklyBonus = () => {
@@ -708,24 +717,23 @@ export default function App() {
     const allDone = weeklyState.challenges.every((c) => c.completed);
     if (!allDone) return;
 
-    const bonusGems = weeklyState.allBonusGems || 500;
+    const bonusXp = weeklyState.allBonusGems || 500;
     sounds.playVictory();
-    awardGems(bonusGems);
+    awardXp(bonusXp);
 
     setWeeklyState((prev) => ({
       ...prev,
       allBonusClaimed: true,
     }));
-    triggerAutoSaveToast(`🏆 Grand Prix Hebdomadaire obtenu (+${bonusGems} 💎) !`);
+    triggerAutoSaveToast(`Grand Prix Hebdomadaire obtenu (+${bonusXp} XP)`);
   };
 
   const handleOpenMysteryChest = () => {
     if (hasClaimedMysteryChest) return;
     sounds.playVictory();
-    awardGems(100);
-    awardXp(80);
+    awardXp(120);
     setHasClaimedMysteryChest(true);
-    triggerAutoSaveToast('Coffre mystère ouvert & sauvegardé 🎁');
+    triggerAutoSaveToast('Coffre quotidien ouvert (+120 XP)');
   };
 
   // Add friend (by username or ID) with automatic persistence
@@ -947,7 +955,10 @@ export default function App() {
     (weeklyState.challenges.every((c) => c.completed) && !weeklyState.allBonusClaimed);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-white">
+    <div className="h-[100dvh] w-full overflow-hidden bg-slate-950 text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-white">
+      {/* Permanent Safe Area Guard (keeps clock, Wi-Fi and cellular status bar always unobstructed) */}
+      <div className="kigo-top-safe-guard" aria-hidden="true" />
+
       {/* Top Header Bar */}
       <HeaderBar
         stats={stats}
@@ -960,7 +971,7 @@ export default function App() {
 
       {/* Reconnection Welcome Banner */}
       {welcomeBanner && (
-        <div className="bg-emerald-950/90 border-b border-emerald-500/40 px-4 py-2.5 text-xs text-emerald-200 flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2">
+        <div className="shrink-0 bg-emerald-950/90 border-b border-emerald-500/40 px-4 py-2.5 text-xs text-emerald-200 flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
             <span className="font-semibold">{welcomeBanner}</span>
@@ -976,18 +987,14 @@ export default function App() {
 
       {/* Floating Auto-Save Live Toast */}
       {autoSaveToast && (
-        <div className="fixed top-14 right-4 z-40 px-3 py-1.5 rounded-xl bg-slate-900/95 border border-emerald-500/40 text-emerald-300 text-xs font-bold shadow-xl flex items-center gap-1.5 animate-in fade-in slide-in-from-right-2 backdrop-blur-md">
-          <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-          </span>
-          <CloudCheck className="w-3.5 h-3.5 text-emerald-400" />
+        <div className="fixed top-[calc(var(--kigo-safe-top)+4rem)] right-4 z-40 px-3.5 py-2 rounded-xl bg-slate-900/95 border border-emerald-500/35 text-emerald-300 text-xs font-semibold shadow-xl flex items-center gap-2 backdrop-blur-md">
+          <CloudCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
           <span>{autoSaveToast}</span>
         </div>
       )}
 
-      {/* Main View Area */}
-      <main className="flex-1 w-full overflow-y-auto">
+      {/* Main View Area (only this container scrolls, never over top status bar) */}
+      <main className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden overscroll-contain">
         {activeTab === 'learn' && (
           <CurriculumView
             stats={stats}
@@ -1008,7 +1015,7 @@ export default function App() {
         )}
 
         {activeTab === 'ai_chat' && (
-          <div className="max-w-2xl mx-auto py-4 px-3 sm:px-4 pb-24">
+          <div className="h-full max-w-4xl mx-auto p-3 sm:p-5">
             <AIConversationView
               languageId={stats.selectedLanguage}
               onAwardXp={awardXp}
@@ -1018,7 +1025,7 @@ export default function App() {
         )}
 
         {activeTab === 'leaderboard' && (
-          <div className="max-w-xl mx-auto py-4 px-3 sm:px-4 pb-24">
+          <div className="max-w-4xl mx-auto py-5 px-4 sm:px-6 pb-10">
             <LeaderboardView
               stats={stats}
               leaderboard={leaderboard}
@@ -1029,7 +1036,7 @@ export default function App() {
         )}
 
         {activeTab === 'quests' && (
-          <div className="max-w-xl mx-auto py-4 px-3 sm:px-4 pb-24">
+          <div className="max-w-5xl mx-auto py-5 px-4 sm:px-6 pb-10">
             <QuestsView
               stats={stats}
               quests={quests}
@@ -1050,7 +1057,7 @@ export default function App() {
         )}
 
         {activeTab === 'shop_profile' && (
-          <div className="max-w-2xl mx-auto py-4 px-3 sm:px-4 pb-24">
+          <div className="max-w-5xl mx-auto py-5 px-4 sm:px-6 pb-10">
             <ShopAndProfileView
               stats={stats}
               completedLessonsCount={completedLessonIds.length}
