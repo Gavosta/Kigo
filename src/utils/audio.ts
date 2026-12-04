@@ -1,14 +1,13 @@
 /**
- * Audio synthesis helper using Web Audio API for UI sound effects,
- * plus built-in in-app Kigo TTS (Male / Female voices via server Gemini TTS)
- * with resilient Web Speech API fallback so mobile Android WebView always speaks
- * without needing phone system TTS settings.
+ * Effets sonores (Web Audio API) + synthèse vocale 100 % locale, sans serveur :
+ * - APK Android : moteur vocal natif du téléphone (plugin Capacitor Text-to-Speech)
+ * - Navigateur web : Web Speech API
+ * Si la voix d'une langue n'est pas installée sur le téléphone, un évènement
+ * `kigo-tts-missing` est émis (affiché par <TtsMissingBanner/>) avec un bouton d'installation.
  */
 
 import { Capacitor } from '@capacitor/core';
 import { TextToSpeech } from '@capacitor-community/text-to-speech';
-
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
 export type VoiceGender = 'female' | 'male';
 
@@ -223,96 +222,9 @@ export function getAvailableSpeechVoices(): SpeechSynthesisVoice[] {
   return window.speechSynthesis.getVoices();
 }
 
-// Persistent shared <audio> element unlocked on mobile WebView gestures
-let sharedAudioElement: HTMLAudioElement | null = null;
-let audioUnlocked = false;
 let speechRequestId = 0;
 
-// In-memory LRU audio cache (key: voiceId|lang|text -> objectUrl)
-const ttsAudioCache = new Map<string, string>();
-const MAX_TTS_CACHE = 60;
-
-function getSharedAudio(): HTMLAudioElement | null {
-  if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
-  if (!sharedAudioElement) {
-    sharedAudioElement = new Audio();
-    sharedAudioElement.setAttribute('playsinline', 'true');
-  }
-  return sharedAudioElement;
-}
-
-export function unlockMobileAudio(): void {
-  if (typeof window === 'undefined') return;
-  sounds.unlock();
-  if (audioUnlocked) return;
-  audioUnlocked = true;
-  const audio = getSharedAudio();
-  if (audio) {
-    try {
-      // Silent tiny WAV to unlock HTMLAudioElement inside Android WebView
-      audio.src =
-        'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
-      audio.volume = 0.01;
-      void audio.play().then(() => {
-        audio.pause();
-        audio.volume = 1;
-      }).catch(() => {
-        audio.volume = 1;
-      });
-    } catch {
-      // ignore
-    }
-  }
-}
-
-if (typeof window !== 'undefined') {
-  const onceUnlock = () => unlockMobileAudio();
-  window.addEventListener('pointerdown', onceUnlock, { passive: true });
-  window.addEventListener('touchstart', onceUnlock, { passive: true });
-}
-
-function pcmToWav(pcm: Uint8Array, sampleRate: number, channels = 1, bitsPerSample = 16): Uint8Array {
-  const byteRate = (sampleRate * channels * bitsPerSample) / 8;
-  const blockAlign = (channels * bitsPerSample) / 8;
-  const buffer = new ArrayBuffer(44 + pcm.length);
-  const view = new DataView(buffer);
-  const writeStr = (offset: number, str: string) => {
-    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
-  };
-  writeStr(0, 'RIFF');
-  view.setUint32(4, 36 + pcm.length, true);
-  writeStr(8, 'WAVE');
-  writeStr(12, 'fmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, channels, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, byteRate, true);
-  view.setUint16(32, blockAlign, true);
-  view.setUint16(34, bitsPerSample, true);
-  writeStr(36, 'data');
-  view.setUint32(40, pcm.length, true);
-  new Uint8Array(buffer, 44).set(pcm);
-  return new Uint8Array(buffer);
-}
-
-function base64ToBlobUrl(base64: string, mimeType: string): string {
-  const binary = atob(base64);
-  let bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  let type = mimeType || 'audio/wav';
-  // Gemini TTS renvoie du PCM brut (ex: "audio/L16;codec=pcm;rate=24000") :
-  // Android WebView ne sait pas le lire dans <audio>, on l'enveloppe en WAV.
-  if (/L16|pcm/i.test(type) || !/wav|mpeg|mp3|ogg|webm|aac|mp4/i.test(type)) {
-    const rateMatch = /rate=(\d+)/i.exec(type);
-    bytes = pcmToWav(bytes, rateMatch ? parseInt(rateMatch[1], 10) : 24000);
-    type = 'audio/wav';
-  }
-  const blob = new Blob([bytes], { type });
-  return URL.createObjectURL(blob);
-}
+export const TTS_MISSING_EVENT = 'kigo-tts-missing';
 
 function isNativePlatform(): boolean {
   try {
@@ -322,18 +234,21 @@ function isNativePlatform(): boolean {
   }
 }
 
+export function unlockMobileAudio(): void {
+  if (typeof window === 'undefined') return;
+  sounds.unlock();
+}
+
+if (typeof window !== 'undefined') {
+  const onceUnlock = () => unlockMobileAudio();
+  window.addEventListener('pointerdown', onceUnlock, { passive: true });
+  window.addEventListener('touchstart', onceUnlock, { passive: true });
+}
+
 function stopCurrentPlayback(): void {
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
-    } catch {
-      // ignore
-    }
-  }
-  if (sharedAudioElement) {
-    try {
-      sharedAudioElement.pause();
-      sharedAudioElement.currentTime = 0;
     } catch {
       // ignore
     }
@@ -347,37 +262,65 @@ function stopCurrentPlayback(): void {
   }
 }
 
-/** Arrête immédiatement toute lecture audio/voix en cours (et annule les lectures en attente). */
+/** Arrête immédiatement toute voix en cours (et annule les lectures en attente). */
 export function stopSpeaking(): void {
   speechRequestId++;
   stopCurrentPlayback();
 }
 
-async function speakWithNativeTts(
+/** Ouvre l'écran Android d'installation des voix (sans effet hors Android). */
+export async function openVoiceInstall(): Promise<void> {
+  if (!isNativePlatform()) return;
+  try {
+    await TextToSpeech.openInstall();
+  } catch {
+    // ignore
+  }
+}
+
+function notifyMissingVoice(languageCode: string): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(TTS_MISSING_EVENT, { detail: { languageCode } }));
+}
+
+async function speakNative(
   text: string,
+  languageCode: string,
   bcp47: string,
   speed: 'normal' | 'turtle',
+  gender: VoiceGender,
   requestId: number
-): Promise<boolean> {
-  if (!isNativePlatform()) return false;
+): Promise<void> {
   try {
-    if (requestId !== speechRequestId) return true;
+    let supported = true;
+    try {
+      const res = await TextToSpeech.isLanguageSupported({ lang: bcp47 });
+      supported = !!res.supported;
+    } catch {
+      supported = true; // si la vérification échoue, on tente quand même
+    }
+    if (requestId !== speechRequestId) return;
+    if (!supported) {
+      notifyMissingVoice(languageCode);
+      return;
+    }
+    await TextToSpeech.stop().catch(() => {});
+    if (requestId !== speechRequestId) return;
     await TextToSpeech.speak({
       text,
       lang: bcp47,
-      rate: speed === 'turtle' ? 0.65 : 0.95,
-      pitch: 1.0,
+      rate: speed === 'turtle' ? 0.6 : 0.95,
+      pitch: gender === 'male' ? 0.85 : 1.05,
       volume: 1.0,
       category: 'playback',
       queueStrategy: 0,
     });
-    return true;
   } catch {
-    return false;
+    if (requestId === speechRequestId) notifyMissingVoice(languageCode);
   }
 }
 
-function speakWithBrowserFallbackInner(
+function speakWithBrowser(
   text: string,
   normalizedCode: string,
   bcp47: string,
@@ -457,9 +400,7 @@ export function speakText(
   speed: 'normal' | 'turtle' = 'normal',
   overrideSettings?: Partial<InAppVoiceSettings>
 ): boolean {
-  if (typeof window === 'undefined' || !text?.trim()) {
-    return false;
-  }
+  if (typeof window === 'undefined' || !text?.trim()) return false;
 
   unlockMobileAudio();
 
@@ -481,108 +422,13 @@ export function speakText(
   const normalizedCode = String(langCode).trim().toLowerCase().replace('_', '-');
   const bcp47 = langMap[normalizedCode] || normalizedCode;
   const requestId = ++speechRequestId;
-
-  const saved = getInAppVoiceSettings();
-  const gender: VoiceGender = overrideSettings?.gender || saved.gender;
-  const voiceId: string =
-    overrideSettings?.voiceId ||
-    (overrideSettings?.gender
-      ? overrideSettings.gender === 'male'
-        ? 'Charon'
-        : 'Kore'
-      : saved.voiceId);
+  const gender: VoiceGender = overrideSettings?.gender || getInAppVoiceSettings().gender;
 
   stopCurrentPlayback();
 
-  const cacheKey = `${voiceId}|${normalizedCode}|${cleanText}`;
-  const audioEl = getSharedAudio();
-
-  const playUrl = async (objectUrl: string): Promise<boolean> => {
-    if (requestId !== speechRequestId || !audioEl) return false;
-    try {
-      audioEl.src = objectUrl;
-      audioEl.playbackRate = speed === 'turtle' ? 0.72 : 1.0;
-      audioEl.volume = 1;
-      await audioEl.play();
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
-  // Serve directly from in-app audio cache if already synthesized
-  const cachedUrl = ttsAudioCache.get(cacheKey);
-  if (cachedUrl && audioEl) {
-    void playUrl(cachedUrl).then((ok) => {
-      if (!ok && requestId === speechRequestId) {
-        speakWithBrowserFallback(cleanText, normalizedCode, bcp47, speed, gender, requestId);
-      }
-    });
+  if (isNativePlatform()) {
+    void speakNative(cleanText, normalizedCode, bcp47, speed, gender, requestId);
     return true;
   }
-
-  // Synthesize speech via Kigo built-in backend TTS (works on Android WebView without phone settings)
-  void (async () => {
-    try {
-      const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 15000);
-      const response = await fetch(`${API_BASE_URL}/api/tts`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: cleanText,
-          languageCode: normalizedCode,
-          gender,
-          voiceName: voiceId,
-          speed,
-        }),
-        signal: controller.signal,
-      });
-      window.clearTimeout(timeoutId);
-
-      if (requestId !== speechRequestId) return;
-      if (!response.ok) throw new Error('TTS HTTP ' + response.status);
-
-      const data = (await response.json()) as { audioBase64?: string; mimeType?: string };
-      if (!data.audioBase64) throw new Error('Audio vide');
-
-      const blobUrl = base64ToBlobUrl(data.audioBase64, data.mimeType || 'audio/wav');
-      if (ttsAudioCache.size >= MAX_TTS_CACHE) {
-        const oldestKey = ttsAudioCache.keys().next().value;
-        if (oldestKey) {
-          const oldUrl = ttsAudioCache.get(oldestKey);
-          if (oldUrl) URL.revokeObjectURL(oldUrl);
-          ttsAudioCache.delete(oldestKey);
-        }
-      }
-      ttsAudioCache.set(cacheKey, blobUrl);
-
-      if (requestId !== speechRequestId) return;
-      const played = await playUrl(blobUrl);
-      if (!played && requestId === speechRequestId) {
-        speakWithBrowserFallback(cleanText, normalizedCode, bcp47, speed, gender, requestId);
-      }
-    } catch {
-      if (requestId === speechRequestId) {
-        speakWithBrowserFallback(cleanText, normalizedCode, bcp47, speed, gender, requestId);
-      }
-    }
-  })();
-
-  return true;
-}
-
-function speakWithBrowserFallback(
-  text: string,
-  normalizedCode: string,
-  bcp47: string,
-  speed: 'normal' | 'turtle',
-  gender: VoiceGender,
-  requestId: number
-): void {
-  if (requestId !== speechRequestId) return;
-  void speakWithNativeTts(text, bcp47, speed, requestId).then((ok) => {
-    if (ok || requestId !== speechRequestId) return;
-    speakWithBrowserFallbackInner(text, normalizedCode, bcp47, speed, gender, requestId);
-  });
+  return speakWithBrowser(cleanText, normalizedCode, bcp47, speed, gender, requestId);
 }

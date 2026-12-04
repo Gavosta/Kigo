@@ -38,6 +38,7 @@ import {
   UNITS_DATA,
 } from './data/learningData';
 import { sounds, stopSpeaking } from './utils/audio';
+import { TtsMissingBanner } from './components/TtsMissingBanner';
 import { calculateLevelInfo } from './utils/levels';
 import {
   loadUserProgress,
@@ -1260,6 +1261,8 @@ export default function App() {
           </div>
         )}
       </main>
+
+      <TtsMissingBanner />
 
       {/* Bottom Mobile Navigation */}
       <BottomNavBar
