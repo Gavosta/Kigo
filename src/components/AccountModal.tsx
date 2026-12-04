@@ -23,6 +23,7 @@ import { UserStats } from '../types';
 import { getSavedAccounts, SavedAccountSummary } from '../utils/storage';
 import { sounds } from '../utils/audio';
 import type { GoogleUser } from '../utils/googleAuth';
+import { VoiceManager } from './VoiceManager';
 
 interface AccountModalProps {
   stats: UserStats;
@@ -136,6 +137,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         )}
 
         <div className="p-4 space-y-4 overflow-y-auto flex-1">
+          <VoiceManager />
           {/* Active Profile Card */}
           <div className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3">
             <div className="text-[10px] uppercase font-black text-slate-400 tracking-wider flex items-center justify-between">

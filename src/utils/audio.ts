@@ -147,6 +147,26 @@ export const sounds = new SoundEngine();
 // Some browsers populate getVoices() asynchronously, so speech must still work with
 // the system default voice when the voice list is initially empty.
 let speechRequestId = 0;
+const VOICE_PREFS_KEY = 'kigo_speech_voice_preferences_v1';
+
+export function getVoicePreferences(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(VOICE_PREFS_KEY) || '{}'); }
+  catch { return {}; }
+}
+
+export function setVoicePreference(languageId: string, voiceURI: string): void {
+  try {
+    const prefs = getVoicePreferences();
+    prefs[languageId] = voiceURI;
+    localStorage.setItem(VOICE_PREFS_KEY, JSON.stringify(prefs));
+  } catch { /* Storage may be unavailable in private browsing. */ }
+}
+
+export function getAvailableSpeechVoices(): SpeechSynthesisVoice[] {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+  return window.speechSynthesis.getVoices();
+}
+
 
 export function speakText(
   text: string,
@@ -182,7 +202,11 @@ export function speakText(
       if (requestId !== speechRequestId) return;
       const voices = synth.getVoices();
       const normalizedTarget = utterance.lang.toLowerCase();
-      const matchingVoice = voices.find(v => v.lang.toLowerCase().replace('_', '-') === normalizedTarget)
+      const preferences = getVoicePreferences();
+      const preferredURI = preferences[normalizedCode];
+      const preferredVoice = preferredURI ? voices.find(v => v.voiceURI === preferredURI) : undefined;
+      const matchingVoice = preferredVoice
+        || voices.find(v => v.lang.toLowerCase().replace('_', '-') === normalizedTarget)
         || voices.find(v => v.lang.toLowerCase().replace('_', '-').startsWith(normalizedCode))
         || voices.find(v => v.lang.toLowerCase().replace('_', '-').startsWith(normalizedTarget.split('-')[0]));
       if (matchingVoice) utterance.voice = matchingVoice;
