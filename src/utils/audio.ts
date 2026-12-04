@@ -1,6 +1,6 @@
 /**
  * Effets sonores (Web Audio API) + synthèse vocale 100 % locale, sans serveur :
- * - APK Android : moteur vocal natif du téléphone (plugin Capacitor Text-to-Speech)
+ * - APK Android : moteur vocal natif du téléphone (plugin Java KigoVoice)
  * - Navigateur web : Web Speech API
  * Si la voix d'une langue n'est pas installée sur le téléphone, un évènement
  * `kigo-tts-missing` est émis (affiché par <TtsMissingBanner/>) avec un bouton d'installation.
@@ -8,27 +8,12 @@
 
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
-// Pont vers le plugin natif @capacitor-community/text-to-speech (installé côté Android par le workflow).
-// On l'enregistre par son nom pour que le build web ne dépende pas du paquet npm.
-interface TextToSpeechPlugin {
-  speak(options: {
-    text: string;
-    lang?: string;
-    rate?: number;
-    pitch?: number;
-    volume?: number;
-    category?: string;
-    queueStrategy?: number;
-  }): Promise<void>;
-  stop(): Promise<void>;
-  isLanguageSupported(options: { lang: string }): Promise<{ supported: boolean }>;
-  openInstall(): Promise<void>;
-  getSupportedLanguages(): Promise<{ languages: string[] }>;
-}
-const TextToSpeech = registerPlugin<TextToSpeechPlugin>('TextToSpeech');
-
-// Petit plugin natif Kigo (ajouté par le workflow Android) : ouvre les réglages de voix du téléphone.
+// Plugin natif Kigo (Java, ajouté par le workflow Android) : parle avec le moteur vocal du téléphone
+// et ouvre les réglages de voix. Aucun paquet npm externe n'est nécessaire.
 interface KigoVoicePlugin {
+  speak(options: { text: string; lang?: string; rate?: number; pitch?: number }): Promise<void>;
+  stop(): Promise<void>;
+  getLanguages(): Promise<{ languages: string[] }>;
   openVoiceSettings(): Promise<void>;
 }
 const KigoVoice = registerPlugin<KigoVoicePlugin>('KigoVoice');
@@ -279,7 +264,7 @@ function stopCurrentPlayback(): void {
   }
   if (isNativePlatform()) {
     try {
-      void TextToSpeech.stop().catch(() => {});
+      void KigoVoice.stop().catch(() => {});
     } catch {
       // ignore
     }
@@ -303,14 +288,9 @@ export async function openVoiceInstall(): Promise<boolean> {
     await KigoVoice.openVoiceSettings();
     return true;
   } catch {
-    // essayer la méthode suivante
+    // réglages indisponibles
   }
-  try {
-    await TextToSpeech.openInstall();
-    return true;
-  } catch {
-    return false;
-  }
+  return false;
 }
 
 /** Ouvre la page Play Store de « Synthèse vocale Google » (moteur vocal avec toutes les langues). */
@@ -346,7 +326,7 @@ async function speakNative(
   // Langues à essayer : celle demandée, la langue seule, puis toute variante installée (es-US, es-MX…)
   const candidates: string[] = [bcp47, base];
   try {
-    const res = await TextToSpeech.getSupportedLanguages();
+    const res = await KigoVoice.getLanguages();
     for (const tag of res?.languages || []) {
       const t = String(tag).replace('_', '-');
       if (t.toLowerCase() === base || t.toLowerCase().startsWith(base + '-')) candidates.push(t);
@@ -360,14 +340,11 @@ async function speakNative(
   for (const lang of unique) {
     if (requestId !== speechRequestId) return;
     try {
-      await TextToSpeech.speak({
+      await KigoVoice.speak({
         text,
         lang,
         rate: speed === 'turtle' ? 0.6 : 0.95,
         pitch: gender === 'male' ? 0.85 : 1.05,
-        volume: 1.0,
-        category: 'playback',
-        queueStrategy: 0,
       });
       return; // lecture réussie
     } catch (e) {
