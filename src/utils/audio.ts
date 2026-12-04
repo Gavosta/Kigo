@@ -23,6 +23,7 @@ interface TextToSpeechPlugin {
   stop(): Promise<void>;
   isLanguageSupported(options: { lang: string }): Promise<{ supported: boolean }>;
   openInstall(): Promise<void>;
+  getSupportedLanguages(): Promise<{ languages: string[] }>;
 }
 const TextToSpeech = registerPlugin<TextToSpeechPlugin>('TextToSpeech');
 
@@ -285,11 +286,21 @@ export function stopSpeaking(): void {
   stopCurrentPlayback();
 }
 
-/** Ouvre l'écran Android d'installation des voix (sans effet hors Android). */
-export async function openVoiceInstall(): Promise<void> {
-  if (!isNativePlatform()) return;
+/** Ouvre l'écran Android d'installation des voix (peut ne rien faire sur certains téléphones). */
+export async function openVoiceInstall(): Promise<boolean> {
+  if (!isNativePlatform()) return false;
   try {
     await TextToSpeech.openInstall();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Ouvre la page Play Store de « Synthèse vocale Google » (moteur vocal avec toutes les langues). */
+export function openGoogleTtsStore(): void {
+  try {
+    window.open('https://play.google.com/store/apps/details?id=com.google.android.tts', '_blank');
   } catch {
     // ignore
   }
@@ -308,33 +319,39 @@ async function speakNative(
   gender: VoiceGender,
   requestId: number
 ): Promise<void> {
+  const base = bcp47.split('-')[0].toLowerCase();
+
+  // Langues à essayer : celle demandée, la langue seule, puis toute variante installée (es-US, es-MX…)
+  const candidates: string[] = [bcp47, base];
   try {
-    let supported = true;
-    try {
-      const res = await TextToSpeech.isLanguageSupported({ lang: bcp47 });
-      supported = !!res.supported;
-    } catch {
-      supported = true; // si la vérification échoue, on tente quand même
+    const res = await TextToSpeech.getSupportedLanguages();
+    for (const tag of res?.languages || []) {
+      const t = String(tag).replace('_', '-');
+      if (t.toLowerCase() === base || t.toLowerCase().startsWith(base + '-')) candidates.push(t);
     }
-    if (requestId !== speechRequestId) return;
-    if (!supported) {
-      notifyMissingVoice(languageCode);
-      return;
-    }
-    await TextToSpeech.stop().catch(() => {});
-    if (requestId !== speechRequestId) return;
-    await TextToSpeech.speak({
-      text,
-      lang: bcp47,
-      rate: speed === 'turtle' ? 0.6 : 0.95,
-      pitch: gender === 'male' ? 0.85 : 1.05,
-      volume: 1.0,
-      category: 'playback',
-      queueStrategy: 0,
-    });
   } catch {
-    if (requestId === speechRequestId) notifyMissingVoice(languageCode);
+    // ignore
   }
+  const unique = Array.from(new Set(candidates));
+
+  for (const lang of unique) {
+    if (requestId !== speechRequestId) return;
+    try {
+      await TextToSpeech.speak({
+        text,
+        lang,
+        rate: speed === 'turtle' ? 0.6 : 0.95,
+        pitch: gender === 'male' ? 0.85 : 1.05,
+        volume: 1.0,
+        category: 'playback',
+        queueStrategy: 0,
+      });
+      return; // lecture réussie
+    } catch {
+      // essayer la variante suivante
+    }
+  }
+  if (requestId === speechRequestId) notifyMissingVoice(languageCode);
 }
 
 function speakWithBrowser(
