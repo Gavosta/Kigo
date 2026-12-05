@@ -24,7 +24,13 @@ import { UserStats, ShopItem, LessonHistoryEntry } from '../types';
 import { SUPPORTED_LANGUAGES, UNITS_DATA } from '../data/learningData';
 import { sounds, speakText } from '../utils/audio';
 import { VoiceManager } from './VoiceManager';
-import { checkForAppUpdate, AppUpdateInfo, CURRENT_APP_VERSION } from '../utils/appUpdate';
+import {
+  checkForAppUpdate,
+  installAppUpdateInApp,
+  AppUpdateInfo,
+  UpdateProgressEvent,
+  CURRENT_APP_VERSION,
+} from '../utils/appUpdate';
 import type { GoogleUser } from '../utils/googleAuth';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
@@ -88,6 +94,9 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
     publishedAt: null,
   });
   const [checkingUpdate, setCheckingUpdate] = useState<boolean>(false);
+  const [installingUpdate, setInstallingUpdate] = useState<boolean>(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgressEvent | null>(null);
+  const [updateMessage, setUpdateMessage] = useState<string | null>(null);
 
   const currentLang =
     SUPPORTED_LANGUAGES.find((l) => l.id === stats.selectedLanguage) || SUPPORTED_LANGUAGES[0];
@@ -101,11 +110,31 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
 
   const runUpdateCheck = async () => {
     setCheckingUpdate(true);
+    setUpdateMessage(null);
     try {
       const info = await checkForAppUpdate();
       setUpdateInfo(info);
     } finally {
       setCheckingUpdate(false);
+    }
+  };
+
+  const handleInstallInAppUpdate = async () => {
+    if (installingUpdate) return;
+    sounds.playTap();
+    setInstallingUpdate(true);
+    setUpdateMessage(null);
+    setUpdateProgress({ progress: 5, status: 'downloading', message: 'Préparation de la mise à jour…' });
+    try {
+      const res = await installAppUpdateInApp(updateInfo, (evt) => {
+        setUpdateProgress(evt);
+      });
+      setUpdateMessage(res.message);
+      if (res.ok) {
+        sounds.playVictory();
+      }
+    } finally {
+      setInstallingUpdate(false);
     }
   };
 
@@ -280,53 +309,61 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
                   <span>Nouvelle version disponible : {updateInfo.latestVersion}</span>
                 </div>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  Installez la mise à jour directement par-dessus Kigo sans rien désinstaller : vos voix et votre progression restent intactes.
+                  Installez la mise à jour directement dans Kigo sans quitter l'application : vos voix et votre progression restent intactes.
                 </p>
-                {updateInfo.apkUrl ? (
-                  <a
-                    id="download-inapp-apk-btn"
-                    href={updateInfo.apkUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="min-h-[44px] w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 transition active:scale-98"
-                  >
+
+                {updateProgress && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-amber-200 font-semibold">
+                      <span>{updateProgress.message || 'Mise à jour en cours…'}</span>
+                      <span className="tabular-nums">{updateProgress.progress}%</span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full bg-amber-400 transition-all duration-200"
+                        style={{ width: `${Math.min(100, Math.max(0, updateProgress.progress))}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {updateMessage && (
+                  <p className="text-xs text-emerald-300 font-semibold">{updateMessage}</p>
+                )}
+
+                <button
+                  type="button"
+                  id="install-inapp-update-btn"
+                  disabled={installingUpdate}
+                  onClick={() => void handleInstallInAppUpdate()}
+                  className="min-h-[44px] w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 transition active:scale-98 cursor-pointer"
+                >
+                  {installingUpdate ? (
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                  ) : (
                     <Download className="w-4 h-4" />
-                    <span>Télécharger et mettre à jour ({updateInfo.latestVersion})</span>
-                  </a>
-                ) : updateInfo.releaseUrl ? (
-                  <a
-                    href={updateInfo.releaseUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="min-h-[44px] w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 transition"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>Voir la mise à jour</span>
-                  </a>
-                ) : null}
+                  )}
+                  <span>
+                    {installingUpdate
+                      ? 'Mise à jour en cours…'
+                      : `Mettre à jour maintenant (${updateInfo.latestVersion})`}
+                  </span>
+                </button>
               </div>
             ) : (
               <div className="px-3.5 py-2.5 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between text-xs">
                 <span className="text-emerald-400 font-semibold flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>
-                    {updateInfo.error
+                    {checkingUpdate
+                      ? 'Recherche de mise à jour en cours…'
+                      : updateInfo.error
                       ? updateInfo.error
                       : updateInfo.latestVersion
                       ? `À jour (${updateInfo.latestVersion})`
                       : 'Application à jour'}
                   </span>
                 </span>
-                {updateInfo.apkUrl && (
-                  <a
-                    href={updateInfo.apkUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-cyan-400 hover:text-cyan-300 font-semibold underline"
-                  >
-                    APK
-                  </a>
-                )}
               </div>
             )}
           </section>
@@ -502,7 +539,7 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+            <div className="grid grid-cols-2 gap-1.5 max-h-56 overflow-y-auto pr-1">
               {SUPPORTED_LANGUAGES.map((lang) => {
                 const lessonsForThisLang =
                   stats.completedLessonsByLang?.[lang.id]?.length ||
@@ -513,16 +550,16 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
                 return (
                   <div
                     key={lang.id}
-                    className={`p-3 rounded-2xl border text-xs ${
+                    className={`p-2.5 rounded-xl border text-xs ${
                       isCurrent
                         ? 'bg-emerald-950/30 border-emerald-500/35'
                         : 'bg-slate-950 border-slate-800'
                     }`}
                   >
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-base">{lang.flag}</span>
+                    <div className="flex items-center justify-between mb-0.5">
+                      <span className="text-sm leading-none">{lang.flag}</span>
                       {isCurrent && (
-                        <span className="text-[11px] text-emerald-400 font-semibold">Active</span>
+                        <span className="text-[10px] text-emerald-400 font-semibold">Active</span>
                       )}
                     </div>
                     <div className="font-semibold text-slate-100 truncate">{lang.name}</div>

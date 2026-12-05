@@ -154,7 +154,7 @@ jobs:
           }
           EOF
 
-      - name: Declare text-to-speech visibility (Android 11+)
+      - name: Declare text-to-speech visibility & in-app update install permission (Android 11+)
         run: |
           python3 - <<'PY'
           p = "android/app/src/main/AndroidManifest.xml"
@@ -171,11 +171,27 @@ jobs:
                   "    </queries>\n\n"
               )
               s = s.replace("    <application", queries + "    <application", 1)
-              open(p, "w", encoding="utf-8").write(s)
+          if "android.permission.REQUEST_INSTALL_PACKAGES" not in s:
+              s = s.replace(
+                  "    <application",
+                  "    <uses-permission android:name=\"android.permission.REQUEST_INSTALL_PACKAGES\" />\n\n    <application",
+                  1,
+              )
+          open(p, "w", encoding="utf-8").write(s)
           print(open(p, encoding="utf-8").read())
           PY
+          mkdir -p android/app/src/main/res/xml
+          cat > android/app/src/main/res/xml/file_paths.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths xmlns:android="http://schemas.android.com/apk/res/android">
+              <external-path name="my_images" path="." />
+              <cache-path name="kigo_updates" path="." />
+              <external-cache-path name="kigo_ext_updates" path="." />
+              <files-path name="kigo_files" path="." />
+          </paths>
+          EOF
 
-      - name: Add native Kigo voice settings plugin
+      - name: Add native Kigo voice & in-app updater plugins
         run: |
           JAVA_DIR=android/app/src/main/java/com/kigo/app
           mkdir -p "$JAVA_DIR"
@@ -358,6 +374,149 @@ jobs:
               }
           }
           EOF
+          cat > "$JAVA_DIR/KigoUpdaterPlugin.java" <<'EOF'
+          package com.kigo.app;
+
+          import android.content.Context;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.provider.Settings;
+
+          import androidx.core.content.FileProvider;
+
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+
+          import java.io.BufferedInputStream;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.InputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+
+          @CapacitorPlugin(name = "KigoUpdater")
+          public class KigoUpdaterPlugin extends Plugin {
+
+              private void emitProgress(int progress, String status, String message) {
+                  JSObject evt = new JSObject();
+                  evt.put("progress", progress);
+                  evt.put("status", status);
+                  evt.put("message", message);
+                  notifyListeners("updateProgress", evt);
+              }
+
+              @PluginMethod
+              public void downloadAndInstall(final PluginCall call) {
+                  final String urlStr = call.getString("url", "");
+                  if (urlStr == null || urlStr.trim().isEmpty()) {
+                      call.reject("URL de mise a jour manquante");
+                      return;
+                  }
+
+                  final Context ctx = getContext();
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      if (!ctx.getPackageManager().canRequestPackageInstalls()) {
+                          Intent permIntent = new Intent(
+                              Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                              Uri.parse("package:" + ctx.getPackageName())
+                          );
+                          permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                          ctx.startActivity(permIntent);
+                          call.reject("Autorisez l'installation de mises a jour dans les reglages affiches, puis relancez.");
+                          return;
+                      }
+                  }
+
+                  new Thread(() -> {
+                      HttpURLConnection conn = null;
+                      try {
+                          emitProgress(10, "downloading", "Telechargement de la mise a jour...");
+                          String currentUrl = urlStr;
+                          for (int i = 0; i < 6; i++) {
+                              conn = (HttpURLConnection) new URL(currentUrl).openConnection();
+                              conn.setInstanceFollowRedirects(false);
+                              conn.setConnectTimeout(15000);
+                              conn.setReadTimeout(60000);
+                              int code = conn.getResponseCode();
+                              if (code == HttpURLConnection.HTTP_MOVED_PERM
+                                  || code == HttpURLConnection.HTTP_MOVED_TEMP
+                                  || code == 307
+                                  || code == 308) {
+                                  String loc = conn.getHeaderField("Location");
+                                  conn.disconnect();
+                                  if (loc == null || loc.isEmpty()) break;
+                                  currentUrl = loc;
+                              } else {
+                                  break;
+                              }
+                          }
+
+                          if (conn == null || conn.getResponseCode() >= 400) {
+                              call.reject("Echec du telechargement de la mise a jour.");
+                              return;
+                          }
+
+                          int totalBytes = conn.getContentLength();
+                          File updatesDir = new File(ctx.getCacheDir(), "updates");
+                          if (!updatesDir.exists()) {
+                              updatesDir.mkdirs();
+                          }
+                          File outFile = new File(updatesDir, "kigo-update.apk");
+                          if (outFile.exists()) {
+                              outFile.delete();
+                          }
+
+                          try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                               FileOutputStream out = new FileOutputStream(outFile)) {
+                              byte[] buf = new byte[16384];
+                              long downloaded = 0;
+                              int len;
+                              int lastPct = 10;
+                              while ((len = in.read(buf)) != -1) {
+                                  out.write(buf, 0, len);
+                                  downloaded += len;
+                                  if (totalBytes > 0) {
+                                      int pct = (int) Math.min(95, 10 + (downloaded * 85L) / totalBytes);
+                                      if (pct != lastPct) {
+                                          lastPct = pct;
+                                          emitProgress(pct, "downloading", "Telechargement en cours (" + pct + "%)...");
+                                      }
+                                  }
+                              }
+                              out.flush();
+                          }
+
+                          emitProgress(100, "installing", "Ouverture de l'installation...");
+
+                          Uri packageUri = FileProvider.getUriForFile(
+                              ctx,
+                              ctx.getPackageName() + ".fileprovider",
+                              outFile
+                          );
+                          Intent installIntent = new Intent(Intent.ACTION_VIEW);
+                          installIntent.setDataAndType(packageUri, "application/vnd.android.package-archive");
+                          installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                          ctx.startActivity(installIntent);
+
+                          JSObject ret = new JSObject();
+                          ret.put("started", true);
+                          call.resolve(ret);
+                      } catch (Exception e) {
+                          emitProgress(0, "error", "Erreur lors de la mise a jour.");
+                          call.reject("Erreur lors de la mise a jour: " + e.getMessage());
+                      } finally {
+                          if (conn != null) {
+                              conn.disconnect();
+                          }
+                      }
+                  }).start();
+              }
+          }
+          EOF
           cat > "$JAVA_DIR/MainActivity.java" <<'EOF'
           package com.kigo.app;
 
@@ -369,6 +528,7 @@ jobs:
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   registerPlugin(KigoVoicePlugin.class);
+                  registerPlugin(KigoUpdaterPlugin.class);
                   super.onCreate(savedInstanceState);
               }
           }

@@ -14,6 +14,8 @@ import {
   Clock,
   BookOpen,
   ChevronRight,
+  ChevronDown,
+  Check,
   TrendingUp,
   AlertCircle,
 } from 'lucide-react';
@@ -38,6 +40,7 @@ export const LessonHistoryModal: React.FC<LessonHistoryModalProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedLanguage, setSelectedLanguage] = useState<string>('all');
+  const [showLangDropdown, setShowLangDropdown] = useState(false);
   const [filterOnlyPerfect, setFilterOnlyPerfect] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>('date_desc');
 
@@ -197,23 +200,77 @@ export const LessonHistoryModal: React.FC<LessonHistoryModalProps> = ({
 
           {/* Filter options row */}
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 max-w-full">
-              {/* Language filter select */}
-              <select
-                value={selectedLanguage}
-                onChange={(e) => {
-                  sounds.playTap();
-                  setSelectedLanguage(e.target.value);
-                }}
-                className="bg-slate-950 border border-slate-800 text-slate-300 text-xs font-semibold rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-cyan-500"
-              >
-                <option value="all">🌍 Toutes les langues</option>
-                {SUPPORTED_LANGUAGES.map((lang) => (
-                  <option key={lang.id} value={lang.id}>
-                    {lang.flag} {lang.name}
-                  </option>
-                ))}
-              </select>
+            <div className="flex items-center gap-1.5 py-0.5 max-w-full">
+              {/* Language filter compact dropdown */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    sounds.playTap();
+                    setShowLangDropdown((prev) => !prev);
+                  }}
+                  className="bg-slate-950 border border-slate-800 hover:border-slate-700 text-slate-200 text-xs font-semibold rounded-xl px-2.5 py-1.5 flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>
+                    {selectedLanguage === 'all'
+                      ? '🌍 Toutes les langues'
+                      : (() => {
+                          const l = SUPPORTED_LANGUAGES.find((x) => x.id === selectedLanguage);
+                          return l ? `${l.flag} ${l.name}` : '🌍 Toutes les langues';
+                        })()}
+                  </span>
+                  <ChevronDown className="w-3 h-3 text-slate-400" />
+                </button>
+                {showLangDropdown && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-30"
+                      onClick={() => setShowLangDropdown(false)}
+                    />
+                    <div className="absolute left-0 mt-1 w-52 max-h-56 overflow-y-auto rounded-xl border border-slate-700 bg-slate-950 p-1 shadow-2xl z-40 space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sounds.playTap();
+                          setSelectedLanguage('all');
+                          setShowLangDropdown(false);
+                        }}
+                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left cursor-pointer ${
+                          selectedLanguage === 'all'
+                            ? 'bg-cyan-500/20 text-cyan-300 font-bold'
+                            : 'text-slate-200 hover:bg-slate-800'
+                        }`}
+                      >
+                        <span>🌍 Toutes les langues</span>
+                        {selectedLanguage === 'all' && <Check className="w-3.5 h-3.5 text-cyan-400" />}
+                      </button>
+                      {SUPPORTED_LANGUAGES.map((lang) => (
+                        <button
+                          key={lang.id}
+                          type="button"
+                          onClick={() => {
+                            sounds.playTap();
+                            setSelectedLanguage(lang.id);
+                            setShowLangDropdown(false);
+                          }}
+                          className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left cursor-pointer ${
+                            selectedLanguage === lang.id
+                              ? 'bg-cyan-500/20 text-cyan-300 font-bold'
+                              : 'text-slate-200 hover:bg-slate-800'
+                          }`}
+                        >
+                          <span>
+                            {lang.flag} {lang.name}
+                          </span>
+                          {selectedLanguage === lang.id && (
+                            <Check className="w-3.5 h-3.5 text-cyan-400" />
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
 
               {/* Only 100% toggle */}
               <button

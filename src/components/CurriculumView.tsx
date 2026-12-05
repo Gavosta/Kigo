@@ -67,6 +67,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
 
   const [activeCategoryFilter, setActiveCategoryFilter] = useState<UnitCategory | 'all'>('all');
   const [selectedUnitId, setSelectedUnitId] = useState<string>(units[0]?.id || '');
+  const [showUnitDropdown, setShowUnitDropdown] = useState<boolean>(false);
   const [showAllRecaps, setShowAllRecaps] = useState<boolean>(false);
   const [activeGuidebookUnit, setActiveGuidebookUnit] = useState<Unit | null>(null);
   const [showDictationModal, setShowDictationModal] = useState<boolean>(false);
@@ -222,27 +223,70 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
                   {filteredUnits.length > 1 ? 's' : ''}
                 </div>
               </div>
-              <select
-                aria-label="Choisir une unité"
-                value={selectedUnit?.id || ''}
-                onChange={(event) => setSelectedUnitId(event.target.value)}
-                className="w-full sm:max-w-md min-h-[44px] rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm font-semibold text-white outline-none focus:border-emerald-500"
-              >
-                {filteredUnits.map((unit) => {
-                  const done = unit.lessons.filter((lesson) =>
-                    completedLessonIds.includes(lesson.id)
-                  ).length;
-                  const locked = !isUnitUnlocked(unit);
-                  const label = unit.unitCode || String(unit.unitNumber);
-                  return (
-                    <option key={unit.id} value={unit.id}>
-                      {unit.isRecapUnit
-                        ? `Récap ${label} · ${unit.title}${locked ? ' · Verrouillé' : ''} · ${done}/${unit.lessons.length}`
-                        : `Unité ${label} · ${unit.title}${locked ? ' · Verrouillée' : ''} · ${done}/${unit.lessons.length}`}
-                    </option>
-                  );
-                })}
-              </select>
+              <div className="relative w-full sm:max-w-md">
+                <button
+                  type="button"
+                  aria-label="Choisir une unité"
+                  aria-expanded={showUnitDropdown}
+                  onClick={() => {
+                    sounds.playTap();
+                    setShowUnitDropdown((prev) => !prev);
+                  }}
+                  className="w-full min-h-[42px] rounded-xl border border-slate-700 bg-slate-950 hover:border-slate-600 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white flex items-center justify-between gap-2 transition cursor-pointer"
+                >
+                  <span className="truncate text-left">
+                    {selectedUnit
+                      ? `${selectedUnit.isRecapUnit ? 'Récap' : 'Unité'} ${selectedUnit.unitCode || String(selectedUnit.unitNumber)} · ${selectedUnit.title}`
+                      : 'Choisir une unité'}
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+                      showUnitDropdown ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {showUnitDropdown && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-30"
+                      onClick={() => setShowUnitDropdown(false)}
+                    />
+                    <div className="absolute right-0 left-0 mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-slate-700 bg-slate-950 p-1 shadow-2xl z-40 space-y-0.5">
+                      {filteredUnits.map((unit) => {
+                        const done = unit.lessons.filter((lesson) =>
+                          completedLessonIds.includes(lesson.id)
+                        ).length;
+                        const locked = !isUnitUnlocked(unit);
+                        const label = unit.unitCode || String(unit.unitNumber);
+                        const isSelected = selectedUnit?.id === unit.id;
+                        return (
+                          <button
+                            key={unit.id}
+                            type="button"
+                            onClick={() => {
+                              sounds.playTap();
+                              setSelectedUnitId(unit.id);
+                              setShowUnitDropdown(false);
+                            }}
+                            className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left text-xs transition cursor-pointer ${
+                              isSelected
+                                ? 'bg-emerald-500/20 text-emerald-300 font-bold'
+                                : 'text-slate-200 hover:bg-slate-800/80 font-medium'
+                            }`}
+                          >
+                            <span className="truncate">
+                              {unit.isRecapUnit ? `Récap ${label}` : `Unité ${label}`} · {unit.title}
+                              {locked ? ' · Verrouillée' : ''} · {done}/{unit.lessons.length}
+                            </span>
+                            {isSelected && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           </section>
 

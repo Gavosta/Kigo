@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Volume2, CheckCircle2, User, Sparkles } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { Volume2, User, Sparkles, ChevronDown, Check } from 'lucide-react';
 import { SUPPORTED_LANGUAGES } from '../data/languages';
 import {
   VoiceGender,
@@ -28,6 +28,26 @@ export const VoiceManager: React.FC<{ defaultLanguage?: string }> = ({ defaultLa
   const [settings, setSettings] = useState(() => getInAppVoiceSettings());
   const [activeLanguage, setActiveLanguage] = useState<string>(defaultLanguage);
   const [isTesting, setIsTesting] = useState(false);
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const pickerRef = useRef<HTMLDivElement>(null);
+
+  const selectedLang =
+    SUPPORTED_LANGUAGES.find((l) => l.id === activeLanguage) || SUPPORTED_LANGUAGES[0];
+
+  useEffect(() => {
+    if (!langMenuOpen) return;
+    const handleOutside = (event: MouseEvent | TouchEvent) => {
+      if (pickerRef.current && !pickerRef.current.contains(event.target as Node)) {
+        setLangMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+    };
+  }, [langMenuOpen]);
 
   const handleSelectGender = (gender: VoiceGender) => {
     sounds.playTap();
@@ -102,33 +122,72 @@ export const VoiceManager: React.FC<{ defaultLanguage?: string }> = ({ defaultLa
       </div>
 
       {/* Test rapide sur la langue souhaitée */}
-      <div className="pt-1 space-y-2">
+      <div className="pt-1 space-y-2" ref={pickerRef}>
         <label className="block text-[11px] font-bold text-slate-300">
           Tester la voix dans une langue
         </label>
         <div className="flex items-center gap-2">
-          <select
-            value={activeLanguage}
-            onChange={(event) => setActiveLanguage(event.target.value)}
-            className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-semibold text-white outline-none focus:border-cyan-400"
+          <button
+            type="button"
+            id="voice-language-select-btn"
+            onClick={() => {
+              sounds.playTap();
+              setLangMenuOpen((prev) => !prev);
+            }}
+            aria-expanded={langMenuOpen}
+            className="flex-1 min-h-[40px] rounded-xl border border-slate-700 bg-slate-950 hover:border-slate-600 px-3 py-2 text-xs font-semibold text-white flex items-center justify-between gap-2 transition cursor-pointer"
           >
-            {SUPPORTED_LANGUAGES.map((language) => (
-              <option key={language.id} value={language.id}>
-                {language.flag} {language.name}
-              </option>
-            ))}
-          </select>
+            <span className="flex items-center gap-2 truncate">
+              <span className="text-sm leading-none">{selectedLang.flag}</span>
+              <span className="truncate">{selectedLang.name}</span>
+            </span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${
+                langMenuOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
 
           <button
             type="button"
             id="test-builtin-voice-btn"
             onClick={() => handleListen()}
-            className="px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-xs flex items-center gap-1.5 transition active:scale-95 shrink-0 cursor-pointer shadow-md shadow-cyan-500/20"
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-xs flex items-center gap-1.5 transition active:scale-95 shrink-0 cursor-pointer shadow-md shadow-cyan-500/20"
           >
             <Volume2 className={`w-4 h-4 ${isTesting ? 'animate-pulse' : ''}`} />
             <span>Écouter</span>
           </button>
         </div>
+
+        {langMenuOpen && (
+          <div className="rounded-xl border border-slate-700 bg-slate-950 p-1 max-h-52 overflow-y-auto shadow-xl space-y-0.5">
+            {SUPPORTED_LANGUAGES.map((language) => {
+              const isSelected = language.id === activeLanguage;
+              return (
+                <button
+                  key={language.id}
+                  type="button"
+                  onClick={() => {
+                    sounds.playTap();
+                    setActiveLanguage(language.id);
+                    setLangMenuOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left text-xs transition cursor-pointer ${
+                    isSelected
+                      ? 'bg-cyan-500/20 text-cyan-300 font-bold'
+                      : 'text-slate-200 hover:bg-slate-800/80 font-medium'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span className="text-sm leading-none shrink-0">{language.flag}</span>
+                    <span className="truncate">{language.name}</span>
+                  </span>
+                  {isSelected && <Check className="w-3.5 h-3.5 text-cyan-400 shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       <p className="text-[10px] text-slate-400 flex items-center gap-1.5">
