@@ -31,11 +31,6 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Gradle cache
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-provider: basic
-
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
@@ -564,6 +559,11 @@ jobs:
               public void IHaveModifiedTheMainActivityForTheUseWithSocialLoginPlugin() {}
           }
           EOF
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
 
       - name: Configure Maven Central mirror & build debug APK
         working-directory: android
