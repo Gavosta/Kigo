@@ -579,159 +579,345 @@ function makePackExercises(
     `${unitId}-rq2`
   );
 
+  const isBeginnerUnit = pack.unitNum <= 6;
+  const isNonLatinScript = ['ja', 'zh', 'ar', 'ru', 'ko'].includes(langId);
+  const easyWord0 = pack.vocab[0]?.[0] || s0;
+  const easyWord0Fr = pack.vocab[0]?.[1] || s0Fr;
+  const easyWord1 = pack.vocab[1]?.[0] || s1;
+  const easyWord1Fr = pack.vocab[1]?.[1] || s1Fr;
+
   // Lesson 1: Lecture & Vocabulaire (6 exercises)
-  const l1Extra: Exercise[] = [
-    {
-      id: `${unitId}-x-r1`,
-      type: 'multiple_choice',
-      readingTitle: pack.reading.title,
-      readingPassage: pack.reading.passage,
-      question: pack.reading.q1,
-      translation: pack.reading.passageFr,
-      options: readingQ1Options,
-      correctAnswer: pack.reading.a1,
-      promptAudioText: pack.reading.passage,
-      explanation: `Compréhension du texte « ${pack.reading.title} ».`,
-    },
-    {
-      id: `${unitId}-x-r2`,
-      type: 'multiple_choice',
-      readingTitle: pack.reading.title,
-      readingPassage: pack.reading.passage,
-      question: pack.reading.q2,
-      translation: pack.reading.passageFr,
-      options: readingQ2Options,
-      correctAnswer: pack.reading.a2,
-      promptAudioText: pack.reading.passage,
-      explanation: `Détail clé issu de la lecture.`,
-    },
-    {
-      id: `${unitId}-x-mp1`,
-      type: 'match_pairs',
-      question: 'Associez chaque mot ou expression à sa traduction française :',
-      pairs: pack.vocab.map(([left, right]) => ({ left, right })),
-      correctAnswer: pack.vocab.map(([left]) => left).join(' / '),
-      explanation: 'Consolidation directe du vocabulaire clé de l’unité.',
-    },
-    {
-      id: `${unitId}-x-lp1`,
-      type: 'listen_pick',
-      question: 'Écoutez la phrase et sélectionnez son sens exact :',
-      options: seededShuffle(
-        [
-          s0Fr,
-          s1Fr,
-          cleanSentence(prevPack.sentences[0][1]),
-          cleanSentence(nextPack.sentences[1][1]),
-        ],
-        `${unitId}-lp1`
-      ),
-      correctAnswer: s0Fr,
-      promptAudioText: s0,
-      translation: s0Fr,
-      linguisticNote: s0Note,
-    },
-    {
-      id: `${unitId}-x-mc-v`,
-      type: 'multiple_choice',
-      question: `Que signifie « ${pack.vocab[2][0]} » ?`,
-      translation: pack.vocab[2][1],
-      options: seededShuffle(
-        [
-          pack.vocab[2][1],
-          pack.vocab[0][1],
-          pack.vocab[1][1],
-          pack.vocab[3][1],
-        ],
-        `${unitId}-mcv`
-      ),
-      correctAnswer: pack.vocab[2][1],
-      promptAudioText: pack.vocab[2][0],
-    },
-    {
-      id: `${unitId}-x-voc1`,
-      type: 'dictation_vocal',
-      question: 'Test vocal : écoutez puis prononcez cette phrase à voix haute',
-      translation: s0Fr,
-      promptAudioText: s0,
-      correctAnswer: s0,
-      acceptableVariations: [stripPunct(s0)],
-      linguisticNote: s0Note,
-    },
-  ];
+  const l1Extra: Exercise[] = isBeginnerUnit
+    ? [
+        {
+          id: `${unitId}-x-mp1`,
+          type: 'match_pairs',
+          question: 'Associez chaque mot facile à sa traduction :',
+          pairs: pack.vocab.map(([left, right]) => ({ left, right })),
+          correctAnswer: pack.vocab.map(([left]) => left).join(' / '),
+          explanation: 'Mémorisez d’abord ces mots simples du quotidien.',
+        },
+        {
+          id: `${unitId}-x-mc-v`,
+          type: 'multiple_choice',
+          question: `Que veut dire « ${pack.vocab[2]?.[0] || easyWord0} » ?`,
+          translation: pack.vocab[2]?.[1] || easyWord0Fr,
+          options: seededShuffle(
+            [
+              pack.vocab[2]?.[1] || easyWord0Fr,
+              pack.vocab[0]?.[1] || s0Fr,
+              pack.vocab[1]?.[1] || s1Fr,
+              pack.vocab[3]?.[1] || s2Fr,
+            ],
+            `${unitId}-mcv`
+          ),
+          correctAnswer: pack.vocab[2]?.[1] || easyWord0Fr,
+          promptAudioText: pack.vocab[2]?.[0] || easyWord0,
+        },
+        {
+          id: `${unitId}-x-lp1`,
+          type: 'listen_pick',
+          question: 'Écoutez la phrase simple et choisissez son sens :',
+          options: seededShuffle(
+            [
+              s0Fr,
+              s1Fr,
+              cleanSentence(prevPack.sentences[0][1]),
+              cleanSentence(nextPack.sentences[1][1]),
+            ],
+            `${unitId}-lp1`
+          ),
+          correctAnswer: s0Fr,
+          promptAudioText: s0,
+          translation: s0Fr,
+          linguisticNote: s0Note,
+        },
+        {
+          id: `${unitId}-x-r1`,
+          type: 'multiple_choice',
+          readingTitle: pack.reading.title,
+          readingPassage: pack.reading.passage,
+          question: pack.reading.q1,
+          translation: pack.reading.passageFr,
+          options: readingQ1Options,
+          correctAnswer: pack.reading.a1,
+          promptAudioText: pack.reading.passage,
+          explanation: `Lecture simple « ${pack.reading.title} ».`,
+        },
+        {
+          id: `${unitId}-x-r2`,
+          type: 'multiple_choice',
+          readingTitle: pack.reading.title,
+          readingPassage: pack.reading.passage,
+          question: pack.reading.q2,
+          translation: pack.reading.passageFr,
+          options: readingQ2Options,
+          correctAnswer: pack.reading.a2,
+          promptAudioText: pack.reading.passage,
+          explanation: `Compréhension de mots simples.`,
+        },
+        {
+          id: `${unitId}-x-voc1`,
+          type: 'dictation_vocal',
+          question: 'Répétez cette phrase simple à voix haute :',
+          translation: s0Fr,
+          promptAudioText: s0,
+          correctAnswer: s0,
+          acceptableVariations: [stripPunct(s0)],
+          linguisticNote: s0Note,
+        },
+      ]
+    : [
+        {
+          id: `${unitId}-x-r1`,
+          type: 'multiple_choice',
+          readingTitle: pack.reading.title,
+          readingPassage: pack.reading.passage,
+          question: pack.reading.q1,
+          translation: pack.reading.passageFr,
+          options: readingQ1Options,
+          correctAnswer: pack.reading.a1,
+          promptAudioText: pack.reading.passage,
+          explanation: `Compréhension du texte « ${pack.reading.title} ».`,
+        },
+        {
+          id: `${unitId}-x-r2`,
+          type: 'multiple_choice',
+          readingTitle: pack.reading.title,
+          readingPassage: pack.reading.passage,
+          question: pack.reading.q2,
+          translation: pack.reading.passageFr,
+          options: readingQ2Options,
+          correctAnswer: pack.reading.a2,
+          promptAudioText: pack.reading.passage,
+          explanation: `Détail clé issu de la lecture.`,
+        },
+        {
+          id: `${unitId}-x-mp1`,
+          type: 'match_pairs',
+          question: 'Associez chaque mot ou expression à sa traduction française :',
+          pairs: pack.vocab.map(([left, right]) => ({ left, right })),
+          correctAnswer: pack.vocab.map(([left]) => left).join(' / '),
+          explanation: 'Consolidation directe du vocabulaire clé de l’unité.',
+        },
+        {
+          id: `${unitId}-x-lp1`,
+          type: 'listen_pick',
+          question: 'Écoutez la phrase et sélectionnez son sens exact :',
+          options: seededShuffle(
+            [
+              s0Fr,
+              s1Fr,
+              cleanSentence(prevPack.sentences[0][1]),
+              cleanSentence(nextPack.sentences[1][1]),
+            ],
+            `${unitId}-lp1`
+          ),
+          correctAnswer: s0Fr,
+          promptAudioText: s0,
+          translation: s0Fr,
+          linguisticNote: s0Note,
+        },
+        {
+          id: `${unitId}-x-mc-v`,
+          type: 'multiple_choice',
+          question: `Que signifie « ${pack.vocab[2][0]} » ?`,
+          translation: pack.vocab[2][1],
+          options: seededShuffle(
+            [
+              pack.vocab[2][1],
+              pack.vocab[0][1],
+              pack.vocab[1][1],
+              pack.vocab[3][1],
+            ],
+            `${unitId}-mcv`
+          ),
+          correctAnswer: pack.vocab[2][1],
+          promptAudioText: pack.vocab[2][0],
+        },
+        {
+          id: `${unitId}-x-voc1`,
+          type: 'dictation_vocal',
+          question: 'Test vocal : écoutez puis prononcez cette phrase à voix haute',
+          translation: s0Fr,
+          promptAudioText: s0,
+          correctAnswer: s0,
+          acceptableVariations: [stripPunct(s0)],
+          linguisticNote: s0Note,
+        },
+      ];
 
   // Lesson 2: Atelier Dictée & Écoute (6 exercises)
-  const l2Exercises: Exercise[] = [
-    {
-      id: `${unitId}-l2-lp`,
-      type: 'listen_pick',
-      question: 'Écoutez attentivement et identifiez la phrase entendue :',
-      options: seededShuffle(
-        [
-          s1,
-          s0,
-          s2,
-          cleanSentence(prevPack.sentences[1][0]),
-        ],
-        `${unitId}-l2lp`
-      ),
-      correctAnswer: s1,
-      promptAudioText: s1,
-      translation: s1Fr,
-      linguisticNote: s1Note,
-    },
-    {
-      id: `${unitId}-l2-dw1`,
-      type: 'dictation_words',
-      question: 'Dictée par mots : reconstituez exactement la phrase entendue',
-      translation: s0Fr,
-      options: seededShuffle([...s0Tokens, distractorWords[0]].filter(Boolean), `${unitId}-dw1`),
-      correctAnswer: s0Tokens,
-      promptAudioText: s0,
-      acceptableVariations: [s0, s0Tokens.join(' '), stripPunct(s0)],
-      linguisticNote: s0Note,
-    },
-    {
-      id: `${unitId}-l2-dt1`,
-      type: 'dictation_typed',
-      question: 'Dictée au clavier : écrivez ce que vous entendez',
-      translation: s1Fr,
-      promptAudioText: s1,
-      correctAnswer: s1,
-      acceptableVariations: [stripPunct(s1)],
-      contextHint: 'Faites attention aux accents et à l’orthographe exacte.',
-    },
-    {
-      id: `${unitId}-l2-dw2`,
-      type: 'dictation_words',
-      question: 'Dictée par mots : assemblez la phrase entendue',
-      translation: s2Fr,
-      options: seededShuffle([...s2Tokens, distractorWords[1]].filter(Boolean), `${unitId}-dw2`),
-      correctAnswer: s2Tokens,
-      promptAudioText: s2,
-      acceptableVariations: [s2, s2Tokens.join(' '), stripPunct(s2)],
-      linguisticNote: s2Note,
-    },
-    {
-      id: `${unitId}-l2-dt2`,
-      type: 'dictation_typed',
-      question: 'Dictée de précision : saisissez cette expression clé',
-      translation: s0Fr,
-      promptAudioText: s0,
-      correctAnswer: s0,
-      acceptableVariations: [stripPunct(s0)],
-    },
-    {
-      id: `${unitId}-l2-voc`,
-      type: 'dictation_vocal',
-      question: 'Test vocal : répétez la phrase avec le bon rythme',
-      translation: s1Fr,
-      promptAudioText: s1,
-      correctAnswer: s1,
-      acceptableVariations: [stripPunct(s1)],
-      linguisticNote: s1Note,
-    },
-  ];
+  const l2Exercises: Exercise[] = isBeginnerUnit
+    ? [
+        {
+          id: `${unitId}-l2-lp`,
+          type: 'listen_pick',
+          question: 'Écoutez et choisissez la phrase simple entendue :',
+          options: seededShuffle(
+            [
+              s1,
+              s0,
+              s2,
+              cleanSentence(prevPack.sentences[1][0]),
+            ],
+            `${unitId}-l2lp`
+          ),
+          correctAnswer: s1,
+          promptAudioText: s1,
+          translation: s1Fr,
+          linguisticNote: s1Note,
+        },
+        {
+          id: `${unitId}-l2-dw1`,
+          type: 'dictation_words',
+          question: 'Placez les mots dans l’ordre entendu :',
+          translation: s0Fr,
+          options: seededShuffle([...s0Tokens, distractorWords[0]].filter(Boolean), `${unitId}-dw1`),
+          correctAnswer: s0Tokens,
+          promptAudioText: s0,
+          acceptableVariations: [s0, s0Tokens.join(' '), stripPunct(s0)],
+          linguisticNote: s0Note,
+        },
+        isNonLatinScript
+          ? {
+              id: `${unitId}-l2-dt1`,
+              type: 'multiple_choice',
+              question: `Quel mot signifie « ${easyWord1Fr} » ?`,
+              translation: easyWord1Fr,
+              options: seededShuffle(
+                pack.vocab.map(([w]) => w),
+                `${unitId}-dt1-mc`
+              ),
+              correctAnswer: easyWord1,
+              promptAudioText: easyWord1,
+            }
+          : {
+              id: `${unitId}-l2-dt1`,
+              type: 'dictation_typed',
+              question: 'Écrivez ce mot facile entendu :',
+              translation: easyWord0Fr,
+              promptAudioText: easyWord0,
+              correctAnswer: easyWord0,
+              acceptableVariations: [stripPunct(easyWord0)],
+              contextHint: `Mot simple : « ${easyWord0Fr} »`,
+            },
+        {
+          id: `${unitId}-l2-dw2`,
+          type: 'dictation_words',
+          question: 'Assemblez cette phrase simple entendue :',
+          translation: s2Fr,
+          options: seededShuffle([...s2Tokens, distractorWords[1]].filter(Boolean), `${unitId}-dw2`),
+          correctAnswer: s2Tokens,
+          promptAudioText: s2,
+          acceptableVariations: [s2, s2Tokens.join(' '), stripPunct(s2)],
+          linguisticNote: s2Note,
+        },
+        isNonLatinScript
+          ? {
+              id: `${unitId}-l2-dt2`,
+              type: 'multiple_choice',
+              question: `Que veut dire « ${easyWord0} » ?`,
+              translation: easyWord0Fr,
+              options: seededShuffle(
+                pack.vocab.map(([, fr]) => fr),
+                `${unitId}-dt2-mc`
+              ),
+              correctAnswer: easyWord0Fr,
+              promptAudioText: easyWord0,
+            }
+          : {
+              id: `${unitId}-l2-dt2`,
+              type: 'dictation_typed',
+              question: 'Écrivez cette phrase très simple :',
+              translation: s0Fr,
+              promptAudioText: s0,
+              correctAnswer: s0,
+              acceptableVariations: [stripPunct(s0)],
+              contextHint: `Sens : « ${s0Fr} »`,
+            },
+        {
+          id: `${unitId}-l2-voc`,
+          type: 'dictation_vocal',
+          question: 'Répétez cette phrase simple à voix haute :',
+          translation: s1Fr,
+          promptAudioText: s1,
+          correctAnswer: s1,
+          acceptableVariations: [stripPunct(s1)],
+          linguisticNote: s1Note,
+        },
+      ]
+    : [
+        {
+          id: `${unitId}-l2-lp`,
+          type: 'listen_pick',
+          question: 'Écoutez attentivement et identifiez la phrase entendue :',
+          options: seededShuffle(
+            [
+              s1,
+              s0,
+              s2,
+              cleanSentence(prevPack.sentences[1][0]),
+            ],
+            `${unitId}-l2lp`
+          ),
+          correctAnswer: s1,
+          promptAudioText: s1,
+          translation: s1Fr,
+          linguisticNote: s1Note,
+        },
+        {
+          id: `${unitId}-l2-dw1`,
+          type: 'dictation_words',
+          question: 'Dictée par mots : reconstituez exactement la phrase entendue',
+          translation: s0Fr,
+          options: seededShuffle([...s0Tokens, distractorWords[0]].filter(Boolean), `${unitId}-dw1`),
+          correctAnswer: s0Tokens,
+          promptAudioText: s0,
+          acceptableVariations: [s0, s0Tokens.join(' '), stripPunct(s0)],
+          linguisticNote: s0Note,
+        },
+        {
+          id: `${unitId}-l2-dt1`,
+          type: 'dictation_typed',
+          question: 'Dictée au clavier : écrivez ce que vous entendez',
+          translation: s1Fr,
+          promptAudioText: s1,
+          correctAnswer: s1,
+          acceptableVariations: [stripPunct(s1)],
+          contextHint: 'Faites attention aux accents et à l’orthographe exacte.',
+        },
+        {
+          id: `${unitId}-l2-dw2`,
+          type: 'dictation_words',
+          question: 'Dictée par mots : assemblez la phrase entendue',
+          translation: s2Fr,
+          options: seededShuffle([...s2Tokens, distractorWords[1]].filter(Boolean), `${unitId}-dw2`),
+          correctAnswer: s2Tokens,
+          promptAudioText: s2,
+          acceptableVariations: [s2, s2Tokens.join(' '), stripPunct(s2)],
+          linguisticNote: s2Note,
+        },
+        {
+          id: `${unitId}-l2-dt2`,
+          type: 'dictation_typed',
+          question: 'Dictée de précision : saisissez cette expression clé',
+          translation: s0Fr,
+          promptAudioText: s0,
+          correctAnswer: s0,
+          acceptableVariations: [stripPunct(s0)],
+        },
+        {
+          id: `${unitId}-l2-voc`,
+          type: 'dictation_vocal',
+          question: 'Test vocal : répétez la phrase avec le bon rythme',
+          translation: s1Fr,
+          promptAudioText: s1,
+          correctAnswer: s1,
+          acceptableVariations: [stripPunct(s1)],
+          linguisticNote: s1Note,
+        },
+      ];
 
   // Lesson 3: Grammaire, Lecture & Construction (6 exercises)
   const l3Exercises: Exercise[] = [
@@ -849,15 +1035,39 @@ function makePackExercises(
       promptAudioText: pack.reading.passage,
       translation: pack.reading.passageFr,
     },
-    {
-      id: `${unitId}-l4-dt`,
-      type: 'dictation_typed',
-      question: 'Dictée avancée : écrivez la phrase complète entendue',
-      translation: s2Fr,
-      promptAudioText: s2,
-      correctAnswer: s2,
-      acceptableVariations: [stripPunct(s2)],
-    },
+    isBeginnerUnit && isNonLatinScript
+      ? {
+          id: `${unitId}-l4-dt`,
+          type: 'multiple_choice',
+          question: `Quel mot signifie « ${pack.vocab[3]?.[1] || easyWord1Fr} » ?`,
+          translation: pack.vocab[3]?.[1] || easyWord1Fr,
+          options: seededShuffle(
+            pack.vocab.map(([w]) => w),
+            `${unitId}-l4dt-mc`
+          ),
+          correctAnswer: pack.vocab[3]?.[0] || easyWord1,
+          promptAudioText: pack.vocab[3]?.[0] || easyWord1,
+        }
+      : isBeginnerUnit
+        ? {
+            id: `${unitId}-l4-dt`,
+            type: 'dictation_typed',
+            question: 'Écrivez ce mot facile entendu :',
+            translation: easyWord1Fr,
+            promptAudioText: easyWord1,
+            correctAnswer: easyWord1,
+            acceptableVariations: [stripPunct(easyWord1)],
+            contextHint: `Mot simple : « ${easyWord1Fr} »`,
+          }
+        : {
+            id: `${unitId}-l4-dt`,
+            type: 'dictation_typed',
+            question: 'Dictée avancée : écrivez la phrase complète entendue',
+            translation: s2Fr,
+            promptAudioText: s2,
+            correctAnswer: s2,
+            acceptableVariations: [stripPunct(s2)],
+          },
     {
       id: `${unitId}-l4-wo`,
       type: 'word_order',
@@ -912,15 +1122,39 @@ function makePackExercises(
       promptAudioText: s1,
       acceptableVariations: [s1, s1Tokens.join(' '), stripPunct(s1)],
     },
-    {
-      id: `${unitId}-l5-dt`,
-      type: 'dictation_typed',
-      question: 'Défi dictée au clavier : transcrivez fidèlement le modèle',
-      translation: s2Fr,
-      promptAudioText: s2,
-      correctAnswer: s2,
-      acceptableVariations: [stripPunct(s2)],
-    },
+    isBeginnerUnit && isNonLatinScript
+      ? {
+          id: `${unitId}-l5-dt`,
+          type: 'listen_pick',
+          question: 'Écoutez et choisissez la phrase simple entendue :',
+          options: seededShuffle(
+            [s2, s0, s1, cleanSentence(prevPack.sentences[0][0])],
+            `${unitId}-l5dt-lp`
+          ),
+          correctAnswer: s2,
+          promptAudioText: s2,
+          translation: s2Fr,
+        }
+      : isBeginnerUnit
+        ? {
+            id: `${unitId}-l5-dt`,
+            type: 'dictation_typed',
+            question: 'Écrivez cette phrase très simple entendue :',
+            translation: s1Fr,
+            promptAudioText: s1,
+            correctAnswer: s1,
+            acceptableVariations: [stripPunct(s1)],
+            contextHint: `Sens : « ${s1Fr} »`,
+          }
+        : {
+            id: `${unitId}-l5-dt`,
+            type: 'dictation_typed',
+            question: 'Défi dictée au clavier : transcrivez fidèlement le modèle',
+            translation: s2Fr,
+            promptAudioText: s2,
+            correctAnswer: s2,
+            acceptableVariations: [stripPunct(s2)],
+          },
     {
       id: `${unitId}-l5-mp`,
       type: 'match_pairs',

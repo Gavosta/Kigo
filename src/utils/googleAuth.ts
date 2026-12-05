@@ -154,30 +154,55 @@ export function initGoogleAuth(
   onAuthSuccess?: (user: GoogleUser, accessToken: string) => void,
   onNeedsAuth?: (user: GoogleUser | null) => void
 ): () => void {
+  let cancelled = false;
   const user = cachedUser;
+
   if (user && cachedAccessToken) {
     onAuthSuccess?.(user, cachedAccessToken);
   } else {
     onNeedsAuth?.(user);
+    if (user && isNativePlatform()) {
+      void (async () => {
+        try {
+          await ensureNativeGoogleInitialized();
+          const authCode = await SocialLogin.getAuthorizationCode({ provider: 'google' });
+          if (!cancelled && authCode?.accessToken) {
+            cachedAccessToken = authCode.accessToken;
+            onAuthSuccess?.(user, authCode.accessToken);
+          }
+        } catch {
+          // User needs to tap Continue with Google when token is missing or expired
+        }
+      })();
+    }
   }
 
   return () => {
-    // No external listener to tear down
+    cancelled = true;
   };
 }
 
 async function signInNativeAndroid(): Promise<{ user: GoogleUser; accessToken: string }> {
   await ensureNativeGoogleInitialized();
 
-  const res = await SocialLogin.login({
-    provider: 'google',
-    options: {
-      scopes: ['email', 'profile', ...SCOPES],
-      style: 'standard',
-      filterByAuthorizedAccounts: false,
-      forceRefreshToken: true,
-    },
-  });
+  let res;
+  try {
+    res = await SocialLogin.login({
+      provider: 'google',
+      options: {
+        scopes: [...SCOPES],
+        style: 'standard',
+        filterByAuthorizedAccounts: false,
+      },
+    });
+  } catch (err: any) {
+    const rawMsg = String(err?.message || err || '');
+    const lower = rawMsg.toLowerCase();
+    if (lower.includes('cancel') || lower.includes('user_canceled')) {
+      throw new Error('Connexion Google annulée.');
+    }
+    throw new Error(rawMsg || 'Connexion Google impossible sur cet appareil.');
+  }
 
   if (res.result.responseType !== 'online') {
     throw new Error("Réponse Google inattendue lors de l'authentification.");
