@@ -1,6 +1,14 @@
 import { Capacitor } from '@capacitor/core';
 import { SocialLogin } from '@capgo/capacitor-social-login';
-import oauthClientConfig from '../../firebase-applet-config.json';
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  User as FirebaseUser,
+} from 'firebase/auth';
+import firebaseConfig from '../../firebase-applet-config.json';
 
 export const SCOPES = ['https://www.googleapis.com/auth/drive.appdata'] as const;
 
@@ -12,13 +20,12 @@ export interface GoogleUser {
 }
 
 const GOOGLE_USER_PROFILE_KEY = 'kigo_google_user_profile_v1';
-const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
 
 // Keep OAuth access token strictly in memory (never in localStorage or sessionStorage).
 let cachedAccessToken: string | null = null;
 let cachedUser: GoogleUser | null = loadStoredGoogleProfile();
 let nativeInitialized = false;
-let gisScriptPromise: Promise<void> | null = null;
+let isSigningIn = false;
 
 function isNativePlatform(): boolean {
   try {
@@ -28,12 +35,40 @@ function isNativePlatform(): boolean {
   }
 }
 
+const firebaseApp = !isNativePlatform()
+  ? getApps().length > 0
+    ? getApp()
+    : initializeApp(firebaseConfig)
+  : null;
+
+const firebaseAuth = firebaseApp ? getAuth(firebaseApp) : null;
+
+function createGoogleProvider(): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  for (const scope of SCOPES) {
+    provider.addScope(scope);
+  }
+  provider.setCustomParameters({ prompt: 'select_account' });
+  return provider;
+}
+
 function getGoogleClientId(): string {
   const fromEnv = (import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID || '').trim();
   const fromConfig = String(
-    (oauthClientConfig as { oAuthClientId?: string }).oAuthClientId || ''
+    (firebaseConfig as { oAuthClientId?: string }).oAuthClientId || ''
   ).trim();
   return fromEnv || fromConfig;
+}
+
+function mapFirebaseUser(user: FirebaseUser): GoogleUser | null {
+  const email = (user.email || '').trim().toLowerCase();
+  if (!email) return null;
+  return {
+    email,
+    name: user.displayName || email.split('@')[0],
+    picture: user.photoURL || null,
+    sub: user.uid || email,
+  };
 }
 
 function loadStoredGoogleProfile(): GoogleUser | null {
@@ -67,50 +102,6 @@ function saveStoredGoogleProfile(user: GoogleUser | null): void {
   } catch {
     // ignore storage quota errors
   }
-}
-
-function loadGoogleIdentityScript(): Promise<void> {
-  if (typeof window === 'undefined') {
-    return Promise.reject(new Error('Environnement navigateur requis.'));
-  }
-  const win = window as any;
-  if (win.google?.accounts?.oauth2) {
-    return Promise.resolve();
-  }
-  if (gisScriptPromise) {
-    return gisScriptPromise;
-  }
-
-  gisScriptPromise = new Promise<void>((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>(
-      `script[src="${GIS_SCRIPT_URL}"]`
-    );
-    if (existing) {
-      existing.addEventListener('load', () => resolve(), { once: true });
-      existing.addEventListener(
-        'error',
-        () => {
-          gisScriptPromise = null;
-          reject(new Error('Impossible de charger le service de connexion Google.'));
-        },
-        { once: true }
-      );
-      return;
-    }
-
-    const script = document.createElement('script');
-    script.src = GIS_SCRIPT_URL;
-    script.async = true;
-    script.defer = true;
-    script.onload = () => resolve();
-    script.onerror = () => {
-      gisScriptPromise = null;
-      reject(new Error('Impossible de charger le service de connexion Google.'));
-    };
-    document.head.appendChild(script);
-  });
-
-  return gisScriptPromise;
 }
 
 async function ensureNativeGoogleInitialized(): Promise<void> {
@@ -155,8 +146,37 @@ export function initGoogleAuth(
   onNeedsAuth?: (user: GoogleUser | null) => void
 ): () => void {
   let cancelled = false;
-  const user = cachedUser;
 
+  if (!isNativePlatform() && firebaseAuth) {
+    const unsubscribe = onAuthStateChanged(firebaseAuth, (fbUser) => {
+      if (cancelled) return;
+      if (fbUser) {
+        const mapped = mapFirebaseUser(fbUser) || cachedUser;
+        if (mapped) {
+          cachedUser = mapped;
+          saveStoredGoogleProfile(mapped);
+        }
+        if (mapped && cachedAccessToken) {
+          onAuthSuccess?.(mapped, cachedAccessToken);
+        } else if (!isSigningIn) {
+          cachedAccessToken = null;
+          onNeedsAuth?.(mapped);
+        }
+      } else if (!isSigningIn) {
+        cachedAccessToken = null;
+        cachedUser = null;
+        saveStoredGoogleProfile(null);
+        onNeedsAuth?.(null);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }
+
+  const user = cachedUser;
   if (user && cachedAccessToken) {
     onAuthSuccess?.(user, cachedAccessToken);
   } else {
@@ -245,67 +265,48 @@ async function signInNativeAndroid(): Promise<{ user: GoogleUser; accessToken: s
 }
 
 async function signInWebGoogle(): Promise<{ user: GoogleUser; accessToken: string }> {
-  const clientId = getGoogleClientId();
-  if (!clientId) {
-    throw new Error('Identifiant client Google manquant.');
-  }
-
-  await loadGoogleIdentityScript();
-
-  const oauth2 = (window as any).google?.accounts?.oauth2;
-  if (!oauth2?.initTokenClient) {
+  if (!firebaseAuth) {
     throw new Error('Service de connexion Google indisponible dans ce navigateur.');
   }
 
-  const accessToken = await new Promise<string>((resolve, reject) => {
-    let settled = false;
-    const tokenClient = oauth2.initTokenClient({
-      client_id: clientId,
-      scope: `openid email profile ${SCOPES.join(' ')}`,
-      callback: (response: any) => {
-        if (settled) return;
-        settled = true;
-        if (response?.error) {
-          const errCode = String(response.error);
-          if (errCode === 'access_denied' || errCode === 'popup_closed') {
-            reject(new Error('Connexion Google annulée.'));
-            return;
-          }
-          reject(new Error(response.error_description || 'Connexion Google refusée.'));
-          return;
-        }
-        if (!response?.access_token) {
-          reject(new Error("Impossible d'obtenir l'accès à Google Drive."));
-          return;
-        }
-        resolve(String(response.access_token));
-      },
-      error_callback: (err: any) => {
-        if (settled) return;
-        settled = true;
-        const type = String(err?.type || '');
-        if (type === 'popup_closed') {
-          reject(new Error('Connexion Google annulée.'));
-        } else if (type === 'popup_failed_to_open') {
-          reject(
-            new Error(
-              'La fenêtre Google a été bloquée par le navigateur. Autorisez les pop-ups et réessayez.'
-            )
-          );
-        } else {
-          reject(new Error('Connexion Google impossible.'));
-        }
-      },
-    });
+  isSigningIn = true;
+  try {
+    const provider = createGoogleProvider();
+    const result = await signInWithPopup(firebaseAuth, provider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    const accessToken = credential?.accessToken || '';
 
-    tokenClient.requestAccessToken({ prompt: 'select_account' });
-  });
+    if (!accessToken) {
+      throw new Error("Impossible d'obtenir l'accès à Google Drive.");
+    }
 
-  const mapped = await fetchGoogleUserInfo(accessToken);
-  cachedAccessToken = accessToken;
-  cachedUser = mapped;
-  saveStoredGoogleProfile(mapped);
-  return { user: mapped, accessToken };
+    const mapped = mapFirebaseUser(result.user) || (await fetchGoogleUserInfo(accessToken));
+    cachedAccessToken = accessToken;
+    cachedUser = mapped;
+    saveStoredGoogleProfile(mapped);
+    return { user: mapped, accessToken };
+  } catch (err: any) {
+    const code = String(err?.code || '');
+    if (
+      code === 'auth/popup-closed-by-user' ||
+      code === 'auth/cancelled-popup-request'
+    ) {
+      throw new Error('Connexion Google annulée.');
+    }
+    if (code === 'auth/popup-blocked') {
+      throw new Error(
+        'La fenêtre Google a été bloquée par le navigateur. Autorisez les pop-ups et réessayez.'
+      );
+    }
+    if (code === 'auth/unauthorized-domain') {
+      throw new Error(
+        "Ce domaine n'est pas autorisé pour la connexion Google."
+      );
+    }
+    throw new Error(err?.message || 'Connexion Google impossible.');
+  } finally {
+    isSigningIn = false;
+  }
 }
 
 export async function signInWithGoogle(): Promise<{ user: GoogleUser; accessToken: string }> {
@@ -328,7 +329,6 @@ export function getCachedGoogleUser(): GoogleUser | null {
 }
 
 export async function signOutFromGoogle(): Promise<void> {
-  const tokenToRevoke = cachedAccessToken;
   cachedAccessToken = null;
   cachedUser = null;
   saveStoredGoogleProfile(null);
@@ -342,12 +342,11 @@ export async function signOutFromGoogle(): Promise<void> {
     return;
   }
 
-  if (tokenToRevoke && typeof window !== 'undefined') {
+  if (firebaseAuth) {
     try {
-      const oauth2 = (window as any).google?.accounts?.oauth2;
-      oauth2?.revoke?.(tokenToRevoke, () => {});
+      await firebaseAuth.signOut();
     } catch {
-      // ignore revoke errors
+      // ignore signOut errors
     }
   }
 }
