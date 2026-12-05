@@ -34,6 +34,9 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
@@ -534,9 +537,40 @@ jobs:
           }
           EOF
 
-      - name: Build debug APK
+      - name: Configure Maven Central mirror & build debug APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/maven-mirror.gradle" <<'EOF'
+          import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+          def redirectCentral = { repos ->
+              repos.withType(MavenArtifactRepository).configureEach { repo ->
+                  def u = repo.url != null ? repo.url.toString() : ""
+                  if (u.startsWith("https://repo.maven.apache.org/maven2") || u.startsWith("https://repo1.maven.org/maven2")) {
+                      repo.setUrl("https://maven-central.storage-download.googleapis.com/maven2/")
+                  }
+              }
+          }
+
+          gradle.beforeSettings { settings ->
+              redirectCentral(settings.pluginManagement.repositories)
+              redirectCentral(settings.dependencyResolutionManagement.repositories)
+          }
+
+          gradle.allprojects { proj ->
+              redirectCentral(proj.buildscript.repositories)
+              redirectCentral(proj.repositories)
+          }
+          EOF
+          for attempt in 1 2 3; do
+            if ./gradlew assembleDebug --no-daemon --max-workers=2; then
+              exit 0
+            fi
+            echo "Gradle build attempt $attempt failed, retrying in 15s..."
+            sleep 15
+          done
+          exit 1
 
       - name: Prepare APK
         run: |
