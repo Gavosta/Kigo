@@ -3,7 +3,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
 export const CURRENT_APP_VERSION: string = (import.meta.env.VITE_APP_VERSION || 'v1.0.0').trim();
-export const GITHUB_REPOSITORY: string = (import.meta.env.VITE_GITHUB_REPOSITORY || '').trim();
+export const GITHUB_REPOSITORY: string = (import.meta.env.VITE_GITHUB_REPOSITORY || 'Gavosta/Kigo').trim();
 
 export interface UpdateProgressEvent {
   progress: number;
@@ -55,7 +55,7 @@ export function isNewerVersion(latest: string, current: string): boolean {
   return false;
 }
 
-export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
+export async function checkForAppUpdate(forceRefresh = false): Promise<AppUpdateInfo> {
   const baseResult: AppUpdateInfo = {
     currentVersion: CURRENT_APP_VERSION,
     latestVersion: null,
@@ -70,9 +70,11 @@ export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
 
   try {
     // Try backend proxy first (handles rate limits & CORS cleanly)
-    const serverUrl = `${API_BASE_URL}/api/app-update${
-      GITHUB_REPOSITORY ? `?repo=${encodeURIComponent(GITHUB_REPOSITORY)}` : ''
-    }`;
+    const params = new URLSearchParams();
+    if (GITHUB_REPOSITORY) params.set('repo', GITHUB_REPOSITORY);
+    if (forceRefresh) params.set('refresh', '1');
+    const queryStr = params.toString();
+    const serverUrl = `${API_BASE_URL}/api/app-update${queryStr ? `?${queryStr}` : ''}`;
     const res = await fetch(serverUrl);
     if (res.ok) {
       const data = await res.json();

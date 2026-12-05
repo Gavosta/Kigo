@@ -1035,25 +1035,6 @@ export default function App() {
     setLessonHistory(session.lessonHistory || []);
   };
 
-  // Reconnection & Account Switcher: Restores the exact saved local profile for that account
-  const handleSwitchAccount = (email: string, username?: string) => {
-    const targetEmail = email.trim().toLowerCase();
-    const session = loadUserProgress(targetEmail);
-
-    if (username && username.trim()) {
-      session.stats.username = username.trim();
-    }
-    session.stats.email = email.trim();
-
-    applySession(session);
-
-    setWelcomeBanner(
-      `Bon retour parmi nous, ${session.stats.username} ! Votre progression (Niveau ${session.stats.level}, ${session.stats.xp} XP) a été restaurée.`
-    );
-    setTimeout(() => setWelcomeBanner(null), 6000);
-    triggerAutoSaveToast('Profil chargé');
-  };
-
   // Connexion Google + Inspection Google Drive AppData (aucune écriture cloud sans confirmation explicite)
   const handleGoogleSignIn = async () => {
     const wasAlreadyLinked = Boolean(authUser);
@@ -1319,7 +1300,6 @@ export default function App() {
         <AccountModal
           stats={stats}
           onClose={() => setShowAccountModal(false)}
-          onSwitchAccount={handleSwitchAccount}
           onForceSync={handleForceSync}
           onInspectDrive={handleInspectDrive}
           authUser={authUser}

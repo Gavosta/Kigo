@@ -36,6 +36,7 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
   const [isListening, setIsListening] = useState(false);
   const [showTranslations, setShowTranslations] = useState<Record<string, boolean>>({});
   const [speechError, setSpeechError] = useState<string | null>(null);
+  const [chatError, setChatError] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<any>(null);
@@ -168,6 +169,7 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
     const newHistory = [...messages, userMsg];
     setMessages(newHistory);
     setInputText('');
+    setChatError(null);
     setIsTyping(true);
 
     try {
@@ -183,11 +185,10 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
         }),
       });
 
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error('Erreur de réponse du serveur');
+        throw new Error(data?.error || 'Erreur de réponse du serveur IA');
       }
-
-      const data = await response.json();
 
       const kigoMsg: ConversationMessage = {
         id: `kigo-${Date.now()}`,
@@ -204,17 +205,10 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
       speakText(data.reply, languageId);
       onAwardXp(data.xpAwarded || 5);
       onIncrementAIQuest();
-    } catch {
-      const fallbackMsg: ConversationMessage = {
-        id: `kigo-${Date.now()}`,
-        sender: 'kigo',
-        text: '¡Muy bien! Sigamos practicando juntos.',
-        translation: 'Très bien ! Continuons à nous entraîner ensemble.',
-        suggestions: ['De acuerdo', '¿Qué más?', '¡Gracias!'],
-        timestamp: "À l'instant",
-      };
-      setMessages((prev) => [...prev, fallbackMsg]);
-      onAwardXp(3);
+    } catch (err: any) {
+      setChatError(
+        err?.message || "Impossible d'obtenir une réponse du tuteur IA pour le moment."
+      );
     } finally {
       setIsTyping(false);
     }
@@ -381,10 +375,17 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
         <div ref={messagesEndRef} />
       </div>
 
-      {speechError && (
+      {(speechError || chatError) && (
         <div className="px-4 py-2 bg-rose-500/10 border-t border-rose-500/20 text-xs text-rose-300 flex items-center justify-between gap-2">
-          <span>{speechError}</span>
-          <button onClick={() => setSpeechError(null)} className="font-bold underline shrink-0">
+          <span>{chatError || speechError}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setChatError(null);
+              setSpeechError(null);
+            }}
+            className="font-bold underline shrink-0 cursor-pointer"
+          >
             Fermer
           </button>
         </div>

@@ -108,11 +108,11 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
       .catch(() => {});
   }, [currentLang.name]);
 
-  const runUpdateCheck = async () => {
+  const runUpdateCheck = async (forceRefresh = false) => {
     setCheckingUpdate(true);
     setUpdateMessage(null);
     try {
-      const info = await checkForAppUpdate();
+      const info = await checkForAppUpdate(forceRefresh);
       setUpdateInfo(info);
     } finally {
       setCheckingUpdate(false);
@@ -139,7 +139,7 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
   };
 
   useEffect(() => {
-    void runUpdateCheck();
+    void runUpdateCheck(false);
   }, []);
 
   const handleManualSync = () => {
@@ -291,7 +291,7 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
                 disabled={checkingUpdate}
                 onClick={() => {
                   sounds.playTap();
-                  void runUpdateCheck();
+                  void runUpdateCheck(true);
                 }}
                 className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-semibold flex items-center gap-1.5 transition active:scale-95 disabled:opacity-50 cursor-pointer"
               >
@@ -487,19 +487,6 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
                 )}
                 {googleError && (
                   <p className="text-xs text-rose-400 font-semibold">{googleError}</p>
-                )}
-                {onOpenAccountModal && (
-                  <button
-                    type="button"
-                    id="profile-reconnect-account-btn"
-                    onClick={() => {
-                      sounds.playTap();
-                      onOpenAccountModal();
-                    }}
-                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-cyan-300 text-xs font-semibold transition cursor-pointer"
-                  >
-                    Profils locaux ({stats.email || 'Beauparlant224@gmail.com'})
-                  </button>
                 )}
               </div>
             )}

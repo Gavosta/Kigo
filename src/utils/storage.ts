@@ -32,8 +32,8 @@ export const STORAGE_KEY = 'kigo_app_state_v3';
 export const ACCOUNT_PREFIX_V4 = 'kigo_account_v4_';
 export const ACTIVE_EMAIL_KEY = 'kigo_active_email_v4';
 export const ACCOUNTS_INDEX_KEY = 'kigo_accounts_list_v2';
-export const DEFAULT_USER_EMAIL = 'Beauparlant224@gmail.com';
-export const DEFAULT_USERNAME = 'Beauparlant';
+export const DEFAULT_USER_EMAIL = '';
+export const DEFAULT_USERNAME = 'Apprenant';
 
 export interface SavedAccountSummary {
   email: string;
@@ -161,8 +161,8 @@ export function saveUserProgress(session: FullUserSession): void {
   if (typeof window === 'undefined') return;
 
   try {
-    const email = (session.stats.email || DEFAULT_USER_EMAIL).trim();
-    const normalizedEmail = email.toLowerCase();
+    const email = (session.stats.email || '').trim();
+    const normalizedEmail = (email || 'guest').toLowerCase();
     const accountKeyV4 = `${ACCOUNT_PREFIX_V4}${normalizedEmail}`;
     const trimmedHistory = (session.lessonHistory || []).slice(0, 250);
 
@@ -173,10 +173,14 @@ export function saveUserProgress(session: FullUserSession): void {
       savedAt: Date.now(),
     };
 
-    localStorage.setItem(ACTIVE_EMAIL_KEY, email);
+    if (email) {
+      localStorage.setItem(ACTIVE_EMAIL_KEY, email);
+    }
     localStorage.setItem(accountKeyV4, JSON.stringify(accountPayload));
 
-    updateAccountsIndex(session.stats, session.completedLessonIds);
+    if (email) {
+      updateAccountsIndex(session.stats, session.completedLessonIds);
+    }
   } catch (err) {
     console.error('Error saving user progress locally:', err);
   }
@@ -184,7 +188,8 @@ export function saveUserProgress(session: FullUserSession): void {
 
 function updateAccountsIndex(stats: UserStats, completedLessons: string[]): void {
   try {
-    const email = (stats.email || DEFAULT_USER_EMAIL).trim().toLowerCase();
+    const email = (stats.email || '').trim().toLowerCase();
+    if (!email) return;
     const rawIndex = localStorage.getItem(ACCOUNTS_INDEX_KEY);
     const accounts: SavedAccountSummary[] = rawIndex ? JSON.parse(rawIndex) : [];
 
@@ -295,11 +300,11 @@ export function loadUserProgress(targetEmail?: string): FullUserSession {
 
   try {
     const activeEmail =
-      targetEmail ||
-      localStorage.getItem(ACTIVE_EMAIL_KEY) ||
-      localStorage.getItem(`${STORAGE_KEY}_active_email`) ||
-      DEFAULT_USER_EMAIL;
-    const normalizedEmail = activeEmail.trim().toLowerCase();
+      targetEmail ??
+      localStorage.getItem(ACTIVE_EMAIL_KEY) ??
+      localStorage.getItem(`${STORAGE_KEY}_active_email`) ??
+      '';
+    const normalizedEmail = (activeEmail.trim() || 'guest').toLowerCase();
 
     // 1. Consolidated v4 storage
     const v4Data = localStorage.getItem(`${ACCOUNT_PREFIX_V4}${normalizedEmail}`);
