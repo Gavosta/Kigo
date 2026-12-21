@@ -88,15 +88,19 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
+const GITHUB_REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const LANG_CODE_RE = /^[a-z]{2}(-[A-Za-z]{2})?$/;
+
 // Check latest APK release on GitHub so users can update in-place without uninstalling
 app.get("/api/app-update", async (req, res) => {
   try {
-    const repo = String(
+    const rawRepo = String(
       req.query.repo || process.env.VITE_GITHUB_REPOSITORY || DEFAULT_GITHUB_REPO
     ).trim();
-    if (!repo || !repo.includes("/")) {
-      return res.json({ configured: false, latestVersion: null, apkUrl: null });
+    if (!rawRepo || !GITHUB_REPO_RE.test(rawRepo)) {
+      return res.status(400).json({ configured: false, latestVersion: null, apkUrl: null, error: "Format de dépôt GitHub invalide" });
     }
+    const repo = rawRepo;
 
     const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
     const cached = updateCache.get(repo);
@@ -109,6 +113,7 @@ app.get("/api/app-update", async (req, res) => {
         Accept: "application/vnd.github+json",
         "User-Agent": "Kigo-App-Updater",
       },
+      signal: AbortSignal.timeout(8000),
     });
     if (!ghRes.ok) {
       return res.status(ghRes.status).json({
@@ -173,12 +178,17 @@ app.post("/api/tts", async (req, res) => {
         ? voiceName
         : allowedPool[0];
 
+    const safeLangCode =
+      typeof languageCode === "string" && LANG_CODE_RE.test(languageCode.trim())
+        ? languageCode.trim().toUpperCase()
+        : "ES";
+
     const speedNote =
       speed === "turtle"
         ? "Speak slowly, clearly, and distinctly for a language learner."
         : "Speak clearly and naturally at a friendly conversational pace.";
 
-    const stylePrompt = `Native ${String(languageCode).toUpperCase()} pronunciation. ${speedNote}`;
+    const stylePrompt = `Native ${safeLangCode} pronunciation. ${speedNote}`;
 
     const ttsResponse = await client.models.generateContent({
       model: "gemini-3.8-flash-lite-tts",
@@ -231,9 +241,18 @@ app.post("/api/chat", async (req, res) => {
       history = [],
     } = req.body;
 
-    if (!message || typeof message !== "string") {
+    const safeMessage = typeof message === "string" ? message.trim() : "";
+    if (!safeMessage) {
       return res.status(400).json({ error: "Message requis" });
     }
+    if (safeMessage.length > 1500) {
+      return res.status(400).json({ error: "Message trop long (1500 caractères maximum)" });
+    }
+
+    const safeLanguage = String(language || "Espagnol").trim().slice(0, 40);
+    const safeScenario = String(scenario || "café").trim().slice(0, 80);
+    const allowedLevels = new Set(["débutant", "intermédiaire", "avancé"]);
+    const safeUserLevel = allowedLevels.has(String(userLevel)) ? String(userLevel) : "débutant";
 
     const ai = getGenAI();
 
@@ -245,13 +264,13 @@ app.post("/api/chat", async (req, res) => {
 
     // Build system instruction tailored to richer, longer interactive discussions
     const systemInstruction = `Tu es Kigo, un coach d'apprentissage de langue chaleureux, curieux et immersif.
-La langue cible apprise par l'utilisateur est : ${language}.
-Le scénario actuel de jeu de rôle est : ${scenario}.
-Le niveau de l'utilisateur est : ${userLevel}.
+La langue cible apprise par l'utilisateur est : ${safeLanguage}.
+Le scénario actuel de jeu de rôle est : ${safeScenario}.
+Le niveau de l'utilisateur est : ${safeUserLevel}.
 
 Règles impératives :
-1. Réponds TOUJOURS dans la langue cible (${language}) avec une vraie réponse conversationnelle développée de 3 à 5 phrases riches, vivantes et naturelles (adapte le vocabulaire au niveau ${userLevel}).
-2. Développe le contexte du scénario (${scenario}) avec des détails concrets, rebondis sur ce que vient de dire l'apprenant, partage une petite anecdote ou information culturelle pertinente, puis termine par une question ouverte engageante pour prolonger longuement la discussion.
+1. Réponds TOUJOURS dans la langue cible (${safeLanguage}) avec une vraie réponse conversationnelle développée de 3 à 5 phrases riches, vivantes et naturelles (adapte le vocabulaire au niveau ${safeUserLevel}).
+2. Développe le contexte du scénario (${safeScenario}) avec des détails concrets, rebondis sur ce que vient de dire l'apprenant, partage une petite anecdote ou information culturelle pertinente, puis termine par une question ouverte engageante pour prolonger longuement la discussion.
 3. Analyse le message de l'utilisateur. S'il y a une faute de grammaire, de vocabulaire ou de conjugaison, formule une correction claire et bienveillante en français. Si le message est correct, mets correction à null.
 4. Fournis une traduction française fidèle et complète de toute ta réponse.
 5. Propose 3 suggestions de réponses riches et variées (phrases complètes) que l'utilisateur peut utiliser pour poursuivre la conversation dans la langue cible.`;
@@ -259,11 +278,19 @@ Règles impératives :
     const formattedHistory = Array.isArray(history)
       ? history
           .slice(-16)
-          .map((h: { sender: string; text: string }) => `${h.sender === "user" ? "Utilisateur" : "Kigo"}: ${h.text}`)
+          .filter(
+            (h): h is { sender: string; text: string } =>
+              Boolean(h) &&
+              typeof h === "object" &&
+              (h.sender === "user" || h.sender === "kigo") &&
+              typeof h.text === "string" &&
+              h.text.trim().length > 0
+          )
+          .map((h) => `${h.sender === "user" ? "Utilisateur" : "Kigo"}: ${h.text.trim().slice(0, 1500)}`)
           .join("\n")
       : "";
 
-    const userPrompt = `${formattedHistory ? `Historique de la discussion :\n${formattedHistory}\n\n` : ""}Dernier message de l'apprenant : "${message}"`;
+    const userPrompt = `${formattedHistory ? `Historique de la discussion :\n${formattedHistory}\n\n` : ""}Dernier message de l'apprenant : "${safeMessage}"`;
 
     const response = await ai.models.generateContent({
       model: "gemini-4-hydrogen",
@@ -351,6 +378,48 @@ app.get("/api/daily-tip", async (req, res) => {
       phonetic: "OO-bung makht dehn MYS-ter",
       meaning: "L'entraînement fait le maître !",
       context: "Révise chaque jour pour débloquer les ligues supérieures.",
+    },
+    Français: {
+      phrase: "Petit à petit, l'oiseau fait son nid.",
+      phonetic: "puh-tee ah puh-tee, lwah-zo feh sohn nee",
+      meaning: "La régularité mène toujours au succès.",
+      context: "Quelques minutes d'écoute active chaque jour font la différence.",
+    },
+    Portugais: {
+      phrase: "Água mole em pedra dura tanto bate até que fura.",
+      phonetic: "AH-gwah MOH-lee ehn PEH-drah DOO-rah",
+      meaning: "À force de persévérance, tout obstacle finit par céder.",
+      context: "Expression brésilienne et portugaise idéale pour garder le rythme.",
+    },
+    "Chinois (Mandarin)": {
+      phrase: "千里之行，始于足下 (Qiānlǐ zhī xíng, shǐ yú zúxià)",
+      phonetic: "tchyen-lee jir shing, shir yoo dzoo-shyah",
+      meaning: "Un voyage de mille lieues commence par un premier pas.",
+      context: "Proverbe célèbre rappelant l'importance de commencer aujourd'hui.",
+    },
+    Arabe: {
+      phrase: "من جدّ وجد (Man jadda wajada)",
+      phonetic: "man jad-da wa-ja-da",
+      meaning: "Qui cherche avec persévérance finit par trouver.",
+      context: "Adage classique qui valorise l'effort régulier.",
+    },
+    Russe: {
+      phrase: "Повторение — мать учения.",
+      phonetic: "pav-ta-RYE-ni-ye mat oo-CHE-ni-ya",
+      meaning: "La répétition est la mère de l'apprentissage.",
+      context: "Revois tes cartes de vocabulaire pour ancrer chaque mot durablement.",
+    },
+    Coréen: {
+      phrase: "시작이 반이다 (Sijagi banida)",
+      phonetic: "shi-ja-gi ba-ni-da",
+      meaning: "Commencer, c'est déjà faire la moitié du chemin.",
+      context: "Lancer une leçon courte suffit souvent à débloquer toute ta session.",
+    },
+    Néerlandais: {
+      phrase: "De aanhouder wint!",
+      phonetic: "duh AHN-how-dur vint",
+      meaning: "C'est celui qui persévère qui gagne !",
+      context: "Garde ta série active en pratiquant un peu chaque jour.",
     },
   };
 

@@ -7,6 +7,9 @@
  */
 
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { API_BASE_URL } from './api';
+
+export const GOOGLE_TTS_STORE_URL = 'https://play.google.com/store/apps/details?id=com.google.android.tts';
 
 // Plugin natif Kigo (Java, ajouté par le workflow Android) : parle avec le moteur vocal du téléphone
 // et ouvre les réglages de voix. Aucun paquet npm externe n'est nécessaire.
@@ -254,7 +257,20 @@ if (typeof window !== 'undefined') {
   window.addEventListener('touchstart', onceUnlock, { passive: true });
 }
 
+let activeServerAudio: HTMLAudioElement | null = null;
+const serverTtsCache = new Map<string, string>();
+const MAX_TTS_CACHE_ITEMS = 40;
+
 function stopCurrentPlayback(): void {
+  if (activeServerAudio) {
+    try {
+      activeServerAudio.pause();
+      activeServerAudio.currentTime = 0;
+    } catch {
+      // ignore
+    }
+    activeServerAudio = null;
+  }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
@@ -293,12 +309,52 @@ export async function openVoiceInstall(): Promise<boolean> {
   return false;
 }
 
-/** Ouvre la page Play Store de « Synthèse vocale Google » (moteur vocal avec toutes les langues). */
-export function openGoogleTtsStore(): void {
+async function speakWithServerTts(
+  text: string,
+  normalizedCode: string,
+  speed: 'normal' | 'turtle',
+  gender: VoiceGender,
+  voiceName: string | undefined,
+  requestId: number
+): Promise<boolean> {
   try {
-    window.open('https://play.google.com/store/apps/details?id=com.google.android.tts', '_blank');
+    const cacheKey = `${normalizedCode}|${gender}|${voiceName || ''}|${speed}|${text.slice(0, 600)}`;
+    let dataUrl = serverTtsCache.get(cacheKey);
+    if (!dataUrl) {
+      const res = await fetch(`${API_BASE_URL}/api/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: text.slice(0, 600),
+          languageCode: normalizedCode.split('-')[0],
+          gender,
+          voiceName,
+          speed,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok) return false;
+      const data = (await res.json()) as { audioBase64?: string; mimeType?: string };
+      if (!data?.audioBase64) return false;
+      const mime = data.mimeType || 'audio/wav';
+      dataUrl = `data:${mime};base64,${data.audioBase64}`;
+      if (serverTtsCache.size >= MAX_TTS_CACHE_ITEMS) {
+        const oldestKey = serverTtsCache.keys().next().value;
+        if (oldestKey) serverTtsCache.delete(oldestKey);
+      }
+      serverTtsCache.set(cacheKey, dataUrl);
+    }
+
+    if (requestId !== speechRequestId) return true;
+    const audio = new Audio(dataUrl);
+    activeServerAudio = audio;
+    audio.onended = () => {
+      if (activeServerAudio === audio) activeServerAudio = null;
+    };
+    await audio.play();
+    return true;
   } catch {
-    // ignore
+    return false;
   }
 }
 
@@ -361,9 +417,13 @@ function speakWithBrowser(
   bcp47: string,
   speed: 'normal' | 'turtle',
   gender: VoiceGender,
+  voiceName: string | undefined,
   requestId: number
 ): boolean {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    void speakWithServerTts(text, normalizedCode, speed, gender, voiceName, requestId);
+    return true;
+  }
   const synth = window.speechSynthesis;
   try {
     synth.cancel();
@@ -400,6 +460,21 @@ function speakWithBrowser(
         langVoices.find((v) => genderHintRe.test(v.name)) ||
         langVoices[0];
 
+      // Si aucune voix locale ne correspond à cette langue, tenter la synthèse vocale serveur (/api/tts)
+      if (!matchingVoice && voices.length > 0) {
+        void speakWithServerTts(text, normalizedCode, speed, gender, voiceName, requestId).then((ok) => {
+          if (!ok && requestId === speechRequestId) {
+            try {
+              synth.speak(utterance);
+              synth.resume();
+            } catch {
+              // ignore
+            }
+          }
+        });
+        return;
+      }
+
       if (matchingVoice) utterance.voice = matchingVoice;
       try {
         synth.speak(utterance);
@@ -425,7 +500,8 @@ function speakWithBrowser(
     }
     return true;
   } catch {
-    return false;
+    void speakWithServerTts(text, normalizedCode, speed, gender, voiceName, requestId);
+    return true;
   }
 }
 
@@ -457,7 +533,9 @@ export function speakText(
   const normalizedCode = String(langCode).trim().toLowerCase().replace('_', '-');
   const bcp47 = langMap[normalizedCode] || normalizedCode;
   const requestId = ++speechRequestId;
-  const gender: VoiceGender = overrideSettings?.gender || getInAppVoiceSettings().gender;
+  const savedSettings = getInAppVoiceSettings();
+  const gender: VoiceGender = overrideSettings?.gender || savedSettings.gender;
+  const voiceName: string | undefined = overrideSettings?.voiceId || savedSettings.voiceId;
 
   stopCurrentPlayback();
 
@@ -465,5 +543,5 @@ export function speakText(
     void speakNative(cleanText, normalizedCode, bcp47, speed, gender, requestId);
     return true;
   }
-  return speakWithBrowser(cleanText, normalizedCode, bcp47, speed, gender, requestId);
+  return speakWithBrowser(cleanText, normalizedCode, bcp47, speed, gender, voiceName, requestId);
 }

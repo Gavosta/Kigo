@@ -9,7 +9,9 @@ import { ShopAndProfileView } from './components/ShopAndProfileView';
 import { LessonModal } from './components/LessonModal';
 import { LevelProgressionModal } from './components/LevelProgressionModal';
 import { AccountModal } from './components/AccountModal';
-import { DriveConfirmModal, PendingDriveAction } from './components/DriveConfirmModal';
+import { DriveConfirmModal } from './components/DriveConfirmModal';
+import { useAppToasts } from './hooks/useAppToasts';
+import { useGoogleDriveCloudSync } from './hooks/useGoogleDriveCloudSync';
 import {
   initGoogleAuth,
   getCachedGoogleUser,
@@ -47,8 +49,6 @@ import {
   DEFAULT_USER_EMAIL,
   DEFAULT_USERNAME,
   inspectProgressFromGoogleDrive,
-  syncProgressWithGoogleDrive,
-  deleteCloudSaveInGoogleDrive,
   sanitizeLoadedAccount,
   getSavedAccounts,
   FullUserSession,
@@ -72,15 +72,21 @@ export default function App() {
   const [activeLesson, setActiveLesson] = useState<Lesson | null>(null);
   const [showLevelModal, setShowLevelModal] = useState<boolean>(false);
   const [showAccountModal, setShowAccountModal] = useState<boolean>(false);
-  const [autoSaveToast, setAutoSaveToast] = useState<string | null>(null);
   const [authUser, setAuthUser] = useState<GoogleUser | null>(() => getCachedGoogleUser());
   const [needsDriveAuth, setNeedsDriveAuth] = useState<boolean>(() => !getGoogleDriveAccessToken());
-  const [driveFileId, setDriveFileId] = useState<string | null>(null);
-  const [hasPendingDriveSync, setHasPendingDriveSync] = useState<boolean>(false);
-  const [pendingDriveAction, setPendingDriveAction] = useState<PendingDriveAction | null>(null);
-  const [driveBusy, setDriveBusy] = useState<boolean>(false);
   const [welcomeBanner, setWelcomeBanner] = useState<string | null>(null);
-  const toastTimeoutRef = useRef<any>(null);
+  const {
+    autoSaveToast,
+    triggerAutoSaveToast,
+    achievementToast,
+    setAchievementToast,
+    currentAchievementCelebration,
+    unlockedAchievementQueue,
+    setCurrentAchievementCelebration,
+    enqueueAchievements,
+    handleClaimAchievementCelebration,
+    handleCloseAchievementCelebration,
+  } = useAppToasts();
 
   // Load initial persistent session (or fallback to clean Level 0 profile)
   const initialSession = useRef(loadUserProgress()).current;
@@ -107,33 +113,68 @@ export default function App() {
   const [hasClaimedMysteryChest, setHasClaimedMysteryChest] = useState<boolean>(initialSession.hasClaimedMysteryChest);
   const [lessonHistory, setLessonHistory] = useState<LessonHistoryEntry[]>(initialSession.lessonHistory || []);
 
-  // Achievement notification & celebration states
-  const [unlockedAchievementQueue, setUnlockedAchievementQueue] = useState<Achievement[]>([]);
-  const [currentAchievementCelebration, setCurrentAchievementCelebration] = useState<Achievement | null>(null);
-  const [achievementToast, setAchievementToast] = useState<Achievement | null>(null);
-  const achievementToastTimeoutRef = useRef<any>(null);
+  const statsRef = useRef<UserStats>(stats);
+  useEffect(() => {
+    statsRef.current = stats;
+  }, [stats]);
+
   const appStartedAtRef = useRef<number>(Date.now());
 
   // Recap milestone challenge state
   const [activeRecapLevel, setActiveRecapLevel] = useState<number | null>(null);
 
-  const handleCompleteRecapLevel = (level: number, rewardGems: number, rewardXp: number) => {
-    awardGems(rewardGems);
-    awardXp(rewardXp);
+  const showWelcomeBanner = (msg: string) => {
+    setWelcomeBanner(msg);
+    window.setTimeout(() => setWelcomeBanner(null), 6000);
+  };
 
-    const prevRecaps = stats.recapCompletedLevels || [];
+  const applyXpGainToQuestsAndWeekly = (amount: number) => {
+    setQuests((prev) => updateDailyQuestsProgress(prev, 'xp', amount));
+    setWeeklyState((wPrev) => {
+      const synced = syncWeeklyState(wPrev);
+      return {
+        ...synced,
+        challenges: synced.challenges.map((c) => {
+          if (c.category === 'xp') {
+            const nextVal = c.progress + amount;
+            return {
+              ...c,
+              progress: nextVal,
+              completed: nextVal >= c.target,
+            };
+          }
+          return c;
+        }),
+      };
+    });
+  };
+
+  const handleCompleteRecapLevel = (level: number, rewardGems: number, rewardXp: number) => {
+    const prev = statsRef.current;
+    const newXp = prev.xp + rewardXp;
+    const newLevel = calculateLevelInfo(newXp).level;
+    const prevRecaps = prev.recapCompletedLevels || [];
     const updatedRecaps = prevRecaps.includes(level) ? prevRecaps : [...prevRecaps, level];
+
     const newStats: UserStats = {
-      ...stats,
-      gems: stats.gems + rewardGems,
-      xp: stats.xp + rewardXp,
-      level: calculateLevelInfo(stats.xp + rewardXp).level,
+      ...prev,
+      gems: prev.gems + rewardGems,
+      xp: newXp,
+      weeklyXp: prev.weeklyXp + rewardXp,
+      dailyXpProgress: Math.min(prev.dailyXpGoal || 50, (prev.dailyXpProgress || 0) + rewardXp),
+      monthlyChallengeXp: (prev.monthlyChallengeXp || 0) + rewardXp,
+      level: newLevel,
       recapCompletedLevels: updatedRecaps,
       lastSyncTimestamp: Date.now(),
       syncStatus: 'saved_locally',
     };
 
+    statsRef.current = newStats;
     setStats(newStats);
+    setLeaderboard((lPrev) =>
+      lPrev.map((u) => (u.isCurrentUser ? { ...u, xp: u.xp + rewardXp } : u))
+    );
+    applyXpGainToQuestsAndWeekly(rewardXp);
     setActiveRecapLevel(null);
     setHasPendingDriveSync(true);
 
@@ -152,31 +193,6 @@ export default function App() {
     triggerAutoSaveToast(
       `Récapitulatif validé avec brio ! (+${rewardXp} XP)`
     );
-  };
-
-  const triggerAchievementToast = (ach: Achievement) => {
-    setAchievementToast(ach);
-    if (achievementToastTimeoutRef.current) clearTimeout(achievementToastTimeoutRef.current);
-    achievementToastTimeoutRef.current = setTimeout(() => {
-      setAchievementToast(null);
-    }, 6500);
-  };
-
-  const handleClaimAchievementCelebration = () => {
-    setUnlockedAchievementQueue((prev) => {
-      const remaining = prev.slice(1);
-      if (remaining.length > 0) {
-        setCurrentAchievementCelebration(remaining[0]);
-      } else {
-        setCurrentAchievementCelebration(null);
-      }
-      return remaining;
-    });
-  };
-
-  const handleCloseAchievementCelebration = () => {
-    setCurrentAchievementCelebration(null);
-    setUnlockedAchievementQueue([]);
   };
 
   const handleRecalibrateWeeklyChallenges = () => {
@@ -239,207 +255,30 @@ export default function App() {
     };
   }, []);
 
-  const handleInspectDrive = async () => {
-    sounds.playTap();
-    const token = getGoogleDriveAccessToken();
-    if (!token) {
-      setNeedsDriveAuth(true);
-      setShowAccountModal(true);
-      triggerAutoSaveToast('Reconnectez votre compte Google pour accéder à Google Drive.');
-      return;
-    }
-
-    const res = await inspectProgressFromGoogleDrive(token);
-    if (res.needsAuth) {
-      setNeedsDriveAuth(true);
-      setShowAccountModal(true);
-      triggerAutoSaveToast('Session Google expirée — reconnectez votre compte.');
-      return;
-    }
-    if (res.error) {
-      triggerAutoSaveToast(res.error);
-      return;
-    }
-    if (res.fileId) {
-      setDriveFileId(res.fileId);
-    }
-
-    const localSession = buildCurrentSessionSnapshot();
-    if (res.session && res.fileId) {
-      setPendingDriveAction({
-        mode: 'conflict',
-        localSession,
-        driveSession: res.session,
-        driveFileId: res.fileId,
-        driveModifiedTime: res.modifiedTime,
-      });
-    } else {
-      setPendingDriveAction({
-        mode: 'save',
-        sessionToSave: localSession,
-        fileExists: false,
-      });
-    }
-  };
-
-  const handleForceSync = async () => {
-    sounds.playTap();
-    const currentSession = buildCurrentSessionSnapshot({
-      ...stats,
-      lastSyncTimestamp: Date.now(),
-    });
-    saveUserProgress(currentSession);
-
-    const token = getGoogleDriveAccessToken();
-    if (!token) {
-      setNeedsDriveAuth(true);
-      setShowAccountModal(true);
-      triggerAutoSaveToast('Connectez Google pour sauvegarder dans votre Google Drive.');
-      return;
-    }
-
-    const inspectRes = await inspectProgressFromGoogleDrive(token);
-    if (inspectRes.needsAuth) {
-      setNeedsDriveAuth(true);
-      setShowAccountModal(true);
-      triggerAutoSaveToast('Session Google expirée — reconnectez votre compte.');
-      return;
-    }
-
-    if (inspectRes.fileId) {
-      setDriveFileId(inspectRes.fileId);
-    }
-
-    const driveLessons = Object.values(inspectRes.session?.stats?.completedLessonsByLang || {}).reduce(
-      (sum, list) => sum + (Array.isArray(list) ? list.length : 0),
-      0
-    ) || (inspectRes.session?.completedLessonIds || []).length;
-
-    setPendingDriveAction({
-      mode: 'save',
-      sessionToSave: currentSession,
-      fileExists: Boolean(inspectRes.fileId),
-      existingDriveXp: inspectRes.session?.stats?.xp ?? 0,
-      existingDriveLessons: driveLessons,
-      driveFileId: inspectRes.fileId || driveFileId,
-    });
-  };
-
-  const handleConfirmDriveWrite = async (
-    sessionToWrite: FullUserSession,
-    knownFileId?: string | null
-  ) => {
-    const token = getGoogleDriveAccessToken();
-    if (!token) {
-      setPendingDriveAction(null);
-      setNeedsDriveAuth(true);
-      setShowAccountModal(true);
-      triggerAutoSaveToast('Reconnectez Google Drive pour finaliser la sauvegarde.');
-      return;
-    }
-
-    setDriveBusy(true);
-    try {
-      const syncedSession: FullUserSession = {
-        ...sessionToWrite,
-        stats: {
-          ...sessionToWrite.stats,
-          syncStatus: 'synced',
-          lastSyncTimestamp: Date.now(),
-        },
-      };
-      const result = await syncProgressWithGoogleDrive(
-        syncedSession,
-        knownFileId ?? driveFileId,
-        token
-      );
-      if (result.needsAuth) {
-        setNeedsDriveAuth(true);
-        setPendingDriveAction(null);
-        setShowAccountModal(true);
-        triggerAutoSaveToast('Session Google expirée — veuillez vous reconnecter.');
-        return;
-      }
-      if (!result.ok) {
-        triggerAutoSaveToast(result.error || 'Échec de la sauvegarde sur Google Drive.');
-        return;
-      }
-
-      if (result.fileId) setDriveFileId(result.fileId);
-      setHasPendingDriveSync(false);
-      setStats(syncedSession.stats);
-      saveUserProgress(syncedSession);
-      setPendingDriveAction(null);
-      sounds.playVictory();
-      triggerAutoSaveToast('Progression sauvegardée dans votre Google Drive ☁️');
-    } finally {
-      setDriveBusy(false);
-    }
-  };
-
-  const handleConfirmLoadDriveSession = (driveSession: FullUserSession, fileId: string) => {
-    const emailToUse = authUser?.email || driveSession.stats.email || DEFAULT_USER_EMAIL;
-    const normalized = sanitizeLoadedAccount(
-      {
-        ...driveSession,
-        stats: {
-          ...driveSession.stats,
-          email: emailToUse,
-          username: authUser?.name || driveSession.stats.username,
-          avatar: authUser?.picture || driveSession.stats.avatar,
-          syncStatus: 'synced',
-          lastSyncTimestamp: Date.now(),
-        },
-      },
-      emailToUse
-    );
-    setDriveFileId(fileId);
-    setHasPendingDriveSync(false);
-    applySession(normalized);
-    saveUserProgress(normalized);
-    setPendingDriveAction(null);
-    sounds.playVictory();
-    setWelcomeBanner(
-      `Sauvegarde Google Drive chargée (Niveau ${normalized.stats.level}, ${normalized.stats.xp} XP).`
-    );
-    setTimeout(() => setWelcomeBanner(null), 6000);
-    triggerAutoSaveToast('Sauvegarde restaurée depuis Google Drive ☁️');
-  };
-
-  const handleConfirmDriveDelete = async () => {
-    const token = getGoogleDriveAccessToken();
-    if (!token) {
-      setPendingDriveAction(null);
-      setNeedsDriveAuth(true);
-      triggerAutoSaveToast('Session Google expirée — fichier cloud non modifié.');
-      return;
-    }
-
-    setDriveBusy(true);
-    try {
-      const res = await deleteCloudSaveInGoogleDrive(token);
-      if (res.needsAuth) {
-        setNeedsDriveAuth(true);
-        setPendingDriveAction(null);
-        triggerAutoSaveToast('Session Google expirée — reconnectez-vous pour supprimer sur Drive.');
-        return;
-      }
-      setDriveFileId(null);
-      setHasPendingDriveSync(false);
-      setPendingDriveAction(null);
-      triggerAutoSaveToast('Sauvegarde supprimée de votre Google Drive.');
-    } finally {
-      setDriveBusy(false);
-    }
-  };
-
-  const triggerAutoSaveToast = (msg = 'Progression enregistrée sur cet appareil') => {
-    setAutoSaveToast(msg);
-    if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
-    toastTimeoutRef.current = setTimeout(() => {
-      setAutoSaveToast(null);
-    }, 2500);
-  };
+  const {
+    driveFileId,
+    setDriveFileId,
+    hasPendingDriveSync,
+    setHasPendingDriveSync,
+    pendingDriveAction,
+    setPendingDriveAction,
+    driveBusy,
+    handleInspectDrive,
+    handleForceSync,
+    handleConfirmDriveWrite,
+    handleConfirmLoadDriveSession,
+    handleConfirmDriveDelete,
+  } = useGoogleDriveCloudSync({
+    stats,
+    authUser,
+    buildCurrentSessionSnapshot,
+    setStats,
+    setNeedsDriveAuth,
+    setShowAccountModal,
+    applySession: (session) => applySession(session),
+    triggerAutoSaveToast,
+    showWelcomeBanner,
+  });
 
   // Immediate automatic local cache saving across all metrics
   useEffect(() => {
@@ -492,9 +331,7 @@ export default function App() {
       // quand même attribuées, mais la célébration n'apparaît que pendant l'utilisation.
       const isStartup = Date.now() - appStartedAtRef.current < 6000;
       if (!isStartup) {
-        setUnlockedAchievementQueue((q) => [...q, ...newlyUnlocked]);
-        setCurrentAchievementCelebration((c) => c || newlyUnlocked[0]);
-        triggerAchievementToast(newlyUnlocked[0]);
+        enqueueAchievements(newlyUnlocked);
         triggerAutoSaveToast(`${newlyUnlocked.length} nouveau(x) succès débloqué(s) (+${totalXpWon} XP)`);
       }
     }
@@ -510,79 +347,54 @@ export default function App() {
     lessonHistory.length,
   ]);
 
-  // Award XP and calculate progression
+  // Award XP and calculate progression (pure updaters — safe under React StrictMode)
   const awardXp = (amount: number) => {
-    setStats((prev) => {
-      const newXp = prev.xp + amount;
-      const newWeeklyXp = prev.weeklyXp + amount;
-      const newLevel = calculateLevelInfo(newXp).level;
-      const newDailyProgress = Math.min(prev.dailyXpGoal || 50, (prev.dailyXpProgress || 0) + amount);
-      const newMonthlyXp = (prev.monthlyChallengeXp || 0) + amount;
+    const prev = statsRef.current;
+    const newXp = prev.xp + amount;
+    const newLevel = calculateLevelInfo(newXp).level;
+    const nextStats: UserStats = {
+      ...prev,
+      xp: newXp,
+      weeklyXp: prev.weeklyXp + amount,
+      level: newLevel,
+      dailyXpProgress: Math.min(prev.dailyXpGoal || 50, (prev.dailyXpProgress || 0) + amount),
+      monthlyChallengeXp: (prev.monthlyChallengeXp || 0) + amount,
+      lastSyncTimestamp: Date.now(),
+      syncStatus: 'saved_locally',
+    };
 
-      // Update user in leaderboard
-      setLeaderboard((lPrev) =>
-        lPrev.map((u) => (u.isCurrentUser ? { ...u, xp: u.xp + amount } : u))
-      );
-
-      if (newLevel > prev.level) {
-        if (newLevel % 5 === 0) {
-          setTimeout(() => {
-            triggerAutoSaveToast(
-              `👑 Niveau ${newLevel} franchi ! Votre Grand Niveau de Récapitulation est débloqué !`
-            );
-          }, 400);
-        } else {
-          setTimeout(() => {
-            triggerAutoSaveToast(`🎉 Félicitations ! Vous avez atteint le Niveau ${newLevel} !`);
-          }, 400);
-        }
-      }
-
-      return {
-        ...prev,
-        xp: newXp,
-        weeklyXp: newWeeklyXp,
-        level: newLevel,
-        dailyXpProgress: newDailyProgress,
-        monthlyChallengeXp: newMonthlyXp,
-        lastSyncTimestamp: Date.now(),
-        syncStatus: 'saved_locally',
-      };
-    });
-
+    statsRef.current = nextStats;
+    setStats(nextStats);
+    setLeaderboard((lPrev) =>
+      lPrev.map((u) => (u.isCurrentUser ? { ...u, xp: u.xp + amount } : u))
+    );
     setHasPendingDriveSync(true);
+    applyXpGainToQuestsAndWeekly(amount);
 
-    // Update quest (XP category)
-    setQuests((prev) => updateDailyQuestsProgress(prev, 'xp', amount));
-
-    // Update weekly XP challenge (Grand Marathon d'XP)
-    setWeeklyState((wPrev) => {
-      const synced = syncWeeklyState(wPrev);
-      return {
-        ...synced,
-        challenges: synced.challenges.map((c) => {
-          if (c.category === 'xp') {
-            const nextVal = c.progress + amount;
-            return {
-              ...c,
-              progress: nextVal,
-              completed: nextVal >= c.target,
-            };
-          }
-          return c;
-        }),
-      };
-    });
+    if (newLevel > prev.level) {
+      window.setTimeout(() => {
+        if (newLevel % 5 === 0) {
+          triggerAutoSaveToast(
+            `👑 Niveau ${newLevel} franchi ! Votre Grand Niveau de Récapitulation est débloqué !`
+          );
+        } else {
+          triggerAutoSaveToast(`🎉 Félicitations ! Vous avez atteint le Niveau ${newLevel} !`);
+        }
+      }, 400);
+    }
 
     triggerAutoSaveToast(`+${amount} XP enregistrés sur cet appareil`);
   };
 
   const awardGems = (amount: number) => {
-    setStats((prev) => ({
+    const prev = statsRef.current;
+    const nextStats: UserStats = {
       ...prev,
       gems: prev.gems + amount,
       lastSyncTimestamp: Date.now(),
-    }));
+    };
+    statsRef.current = nextStats;
+    setStats(nextStats);
     triggerAutoSaveToast();
   };
 

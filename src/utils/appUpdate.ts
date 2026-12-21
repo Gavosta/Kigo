@@ -1,6 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+import { API_BASE_URL } from './api';
 
 export const CURRENT_APP_VERSION: string = (import.meta.env.VITE_APP_VERSION || 'v1.0.0').trim();
 export const GITHUB_REPOSITORY: string = (import.meta.env.VITE_GITHUB_REPOSITORY || 'Gavosta/Kigo').trim();

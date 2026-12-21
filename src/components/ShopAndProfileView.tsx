@@ -33,8 +33,7 @@ import {
 } from '../utils/appUpdate';
 import type { GoogleUser } from '../utils/googleAuth';
 import { GoogleSignInButton } from './GoogleSignInButton';
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+import { API_BASE_URL } from '../utils/api';
 
 interface ShopAndProfileViewProps {
   stats: UserStats;

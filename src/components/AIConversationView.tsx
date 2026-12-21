@@ -7,13 +7,52 @@ import {
   Bot,
   Globe,
   Zap,
+  RotateCcw,
 } from 'lucide-react';
 import { ConversationMessage, SupportedLanguageId } from '../types';
 import { CONVERSATION_SCENARIOS, SUPPORTED_LANGUAGES } from '../data/learningData';
 import { sounds, speakText, stopSpeaking } from '../utils/audio';
 import { DualSpeedSpeaker } from './DualSpeedSpeaker';
+import { API_BASE_URL } from '../utils/api';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+const CHAT_STORAGE_KEY = 'kigo_ai_chat_threads_v1';
+const MAX_MESSAGES_PER_THREAD = 40;
+const CHAT_TIMEOUT_MS = 25000;
+
+function loadSavedThread(threadKey: string): ConversationMessage[] | null {
+  try {
+    const raw = window.localStorage.getItem(CHAT_STORAGE_KEY);
+    if (!raw) return null;
+    const all = JSON.parse(raw) as Record<string, ConversationMessage[]>;
+    const list = all?.[threadKey];
+    return Array.isArray(list) && list.length > 0 ? list : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveThread(threadKey: string, list: ConversationMessage[]): void {
+  try {
+    const raw = window.localStorage.getItem(CHAT_STORAGE_KEY);
+    const all = raw ? (JSON.parse(raw) as Record<string, ConversationMessage[]>) : {};
+    all[threadKey] = list.slice(-MAX_MESSAGES_PER_THREAD);
+    window.localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearSavedThread(threadKey: string): void {
+  try {
+    const raw = window.localStorage.getItem(CHAT_STORAGE_KEY);
+    if (!raw) return;
+    const all = JSON.parse(raw) as Record<string, ConversationMessage[]>;
+    delete all[threadKey];
+    window.localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 interface AIConversationViewProps {
   languageId: SupportedLanguageId;
@@ -40,14 +79,16 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<any>(null);
+  const chatAbortRef = useRef<AbortController | null>(null);
 
   const activeScenario =
     CONVERSATION_SCENARIOS.find((s) => s.id === selectedScenarioId) || CONVERSATION_SCENARIOS[0];
+  const threadKey = `${languageId}:${selectedScenarioId}`;
 
-  useEffect(() => {
+  const createInitialMessage = (): ConversationMessage => {
     const initial =
       activeScenario.initialKigoMessage[languageId] || activeScenario.initialKigoMessage.es;
-    const initialMsg: ConversationMessage = {
+    return {
       id: 'init-msg',
       sender: 'kigo',
       text: initial.text,
@@ -55,18 +96,42 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
       suggestions: initial.suggestions,
       timestamp: "À l'instant",
     };
-    setMessages([initialMsg]);
+  };
+
+  useEffect(() => {
+    chatAbortRef.current?.abort();
+    setIsTyping(false);
+    setChatError(null);
+    const saved = loadSavedThread(threadKey);
+    const initialList = saved || [createInitialMessage()];
+    setMessages(initialList);
     setShowTranslations({});
 
-    const timer = setTimeout(() => {
-      speakText(initial.text, languageId);
-    }, 350);
-    return () => clearTimeout(timer);
-  }, [selectedScenarioId, languageId, activeScenario]);
+    if (!saved) {
+      const timer = setTimeout(() => {
+        speakText(initialList[0].text, languageId);
+      }, 350);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [threadKey, languageId, activeScenario]);
 
-  // Quand l'utilisateur quitte l'onglet Tuteur : couper voix + micro
+  const handleResetConversation = () => {
+    sounds.playTap();
+    chatAbortRef.current?.abort();
+    setIsTyping(false);
+    setChatError(null);
+    clearSavedThread(threadKey);
+    const init = createInitialMessage();
+    setMessages([init]);
+    setShowTranslations({});
+    speakText(init.text, languageId);
+  };
+
+  // Quand l'utilisateur quitte l'onglet Tuteur : couper voix + micro + requête en cours
   useEffect(() => {
     return () => {
+      chatAbortRef.current?.abort();
       stopSpeaking();
       try {
         recognitionRef.current?.abort?.();
@@ -168,21 +233,28 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
 
     const newHistory = [...messages, userMsg];
     setMessages(newHistory);
+    saveThread(threadKey, newHistory);
     setInputText('');
     setChatError(null);
     setIsTyping(true);
+
+    chatAbortRef.current?.abort();
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), CHAT_TIMEOUT_MS);
 
     try {
       const response = await fetch(`${API_BASE_URL}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          message: text,
+          message: text.slice(0, 1500),
           language: currentLang.name,
           scenario: activeScenario.title,
           userLevel,
-          history: newHistory.slice(-16).map((m) => ({ sender: m.sender, text: m.text })),
+          history: newHistory.slice(-16).map((m) => ({ sender: m.sender, text: m.text.slice(0, 1500) })),
         }),
+        signal: controller.signal,
       });
 
       const data = await response.json().catch(() => ({}));
@@ -200,16 +272,26 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
         timestamp: "À l'instant",
       };
 
-      setMessages((prev) => [...prev, kigoMsg]);
+      setMessages((prev) => {
+        const updated = [...prev, kigoMsg];
+        saveThread(threadKey, updated);
+        return updated;
+      });
       sounds.playGems();
       speakText(data.reply, languageId);
       onAwardXp(data.xpAwarded || 5);
       onIncrementAIQuest();
     } catch (err: any) {
-      setChatError(
-        err?.message || "Impossible d'obtenir une réponse du tuteur IA pour le moment."
-      );
+      if (err?.name === 'AbortError') {
+        setChatError('La réponse du tuteur a pris trop de temps. Réessayez.');
+      } else {
+        setChatError(
+          err?.message || "Impossible d'obtenir une réponse du tuteur IA pour le moment."
+        );
+      }
     } finally {
+      window.clearTimeout(timeoutId);
+      if (chatAbortRef.current === controller) chatAbortRef.current = null;
       setIsTyping(false);
     }
   };
@@ -241,25 +323,39 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
             </div>
           </div>
 
-          {/* Sélecteur de niveau */}
-          <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs">
-            {(['débutant', 'intermédiaire', 'avancé'] as const).map((lvl) => (
+          <div className="flex items-center gap-2">
+            {/* Sélecteur de niveau */}
+            <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs">
+              {(['débutant', 'intermédiaire', 'avancé'] as const).map((lvl) => (
+                <button
+                  key={lvl}
+                  id={`level-btn-${lvl}`}
+                  onClick={() => {
+                    sounds.playTap();
+                    setUserLevel(lvl);
+                  }}
+                  className={`min-h-[34px] px-2.5 py-1 rounded-lg capitalize font-bold transition cursor-pointer ${
+                    userLevel === lvl
+                      ? 'bg-violet-600 text-white'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {lvl === 'intermédiaire' ? 'Inter.' : lvl}
+                </button>
+              ))}
+            </div>
+
+            {messages.length > 1 && (
               <button
-                key={lvl}
-                id={`level-btn-${lvl}`}
-                onClick={() => {
-                  sounds.playTap();
-                  setUserLevel(lvl);
-                }}
-                className={`min-h-[34px] px-2.5 py-1 rounded-lg capitalize font-bold transition cursor-pointer ${
-                  userLevel === lvl
-                    ? 'bg-violet-600 text-white'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
+                type="button"
+                onClick={handleResetConversation}
+                title="Réinitialiser la conversation"
+                aria-label="Réinitialiser la conversation"
+                className="min-w-[36px] min-h-[36px] rounded-xl bg-slate-950 border border-slate-800 text-slate-400 hover:text-white hover:border-slate-700 flex items-center justify-center transition cursor-pointer"
               >
-                {lvl === 'intermédiaire' ? 'Inter.' : lvl}
+                <RotateCcw className="w-4 h-4" />
               </button>
-            ))}
+            )}
           </div>
         </div>
 
@@ -419,6 +515,7 @@ export const AIConversationView: React.FC<AIConversationViewProps> = ({
             id="ai-conversation-input"
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
+            maxLength={1500}
             placeholder={
               isListening
                 ? 'Parlez maintenant dans le micro...'

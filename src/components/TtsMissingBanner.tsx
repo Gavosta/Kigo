@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Volume2, X } from 'lucide-react';
 import { SUPPORTED_LANGUAGES } from '../data/languages';
-import { TTS_MISSING_EVENT, openGoogleTtsStore, openVoiceInstall } from '../utils/audio';
+import { TTS_MISSING_EVENT, GOOGLE_TTS_STORE_URL, openVoiceInstall } from '../utils/audio';
 
 /** Bannière affichée quand la voix d'une langue n'est pas disponible sur le téléphone. */
 export const TtsMissingBanner: React.FC = () => {
@@ -45,13 +45,14 @@ export const TtsMissingBanner: React.FC = () => {
         </button>
       </div>
       <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => openGoogleTtsStore()}
-          className="flex-1 px-3 py-2.5 rounded-xl bg-amber-500 text-slate-950 text-xs font-black"
+        <a
+          href={GOOGLE_TTS_STORE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex-1 px-3 py-2.5 rounded-xl bg-amber-500 text-slate-950 text-xs font-black text-center"
         >
           Ouvrir le Play Store
-        </button>
+        </a>
         <button
           type="button"
           onClick={async () => {
