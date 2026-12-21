@@ -6,7 +6,6 @@ import {
   Sparkles,
   Shield,
   Check,
-  User,
   X,
   Calendar,
 } from 'lucide-react';
@@ -19,14 +18,12 @@ interface HeaderBarProps {
   onLanguageChange: (langId: Language['id']) => void;
   onOpenShop?: () => void;
   onOpenLevelModal?: () => void;
-  onOpenAccountModal?: () => void;
   onForceSync?: () => void;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
   stats,
   onLanguageChange,
-  onOpenAccountModal,
 }) => {
   const [showLangMenu, setShowLangMenu] = useState(false);
   const [showStreakModal, setShowStreakModal] = useState(false);
@@ -113,7 +110,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           )}
         </div>
 
-        {/* Zone 3: Streak & Account */}
+        {/* Zone 3: Streak */}
         <div className="flex items-center gap-2 shrink-0">
           <button
             id="streak-counter-pill"
@@ -142,21 +139,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               {stats.streak} j
             </span>
           </button>
-
-          {onOpenAccountModal && (
-            <button
-              id="header-account-btn"
-              type="button"
-              onClick={() => {
-                sounds.playTap();
-                onOpenAccountModal();
-              }}
-              title="Compte & Voix"
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200 transition active:scale-95 cursor-pointer"
-            >
-              <User className="w-4 h-4" />
-            </button>
-          )}
         </div>
       </div>
 

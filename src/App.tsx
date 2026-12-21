@@ -948,7 +948,6 @@ export default function App() {
         onLanguageChange={handleLanguageChange}
         onOpenShop={() => setActiveTab('shop_profile')}
         onOpenLevelModal={() => setShowLevelModal(true)}
-        onOpenAccountModal={() => setShowAccountModal(true)}
         onForceSync={handleForceSync}
       />
 
