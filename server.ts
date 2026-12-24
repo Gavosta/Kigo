@@ -149,7 +149,39 @@ app.get("/api/app-update", async (req, res) => {
   }
 });
 
-// Built-in In-App Speech Synthesis via Gemini TTS (works reliably on Android WebView without phone settings)
+const TTS_LOCALE_MAP: Record<string, string> = {
+  es: "es-ES",
+  en: "en-US",
+  fr: "fr-FR",
+  ja: "ja-JP",
+  it: "it-IT",
+  de: "de-DE",
+  pt: "pt-BR",
+  zh: "zh-CN",
+  ar: "ar-SA",
+  ru: "ru-RU",
+  ko: "ko-KR",
+  nl: "nl-NL",
+};
+
+const TTS_VOICE_PERSONAS: Record<string, string> = {
+  Kore: "Warm, friendly, relaxed woman with gentle natural smiling intonation.",
+  Zephyr: "Soft, airy, soothing woman speaking smoothly and effortlessly.",
+  Charon: "Calm, grounded, reassuring man with a warm natural resonance.",
+  Fenrir: "Clear, approachable, lively man with authentic everyday cadence.",
+  Puck: "Bright, expressive, upbeat man with natural conversational energy.",
+};
+
+function sanitizeSpeechText(raw: string): string {
+  return raw
+    .replace(/[`*_~#>]+/g, "")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 600);
+}
+
+// Built-in In-App Speech Synthesis via Gemini 3.8 Flash TTS (natural prosody & breathing)
 app.post("/api/tts", async (req, res) => {
   try {
     const {
@@ -162,6 +194,11 @@ app.post("/api/tts", async (req, res) => {
 
     if (!text || typeof text !== "string" || !text.trim()) {
       return res.status(400).json({ error: "Texte requis pour la synthèse vocale" });
+    }
+
+    const cleanText = sanitizeSpeechText(text);
+    if (!cleanText) {
+      return res.status(400).json({ error: "Texte invalide pour la synthèse vocale" });
     }
 
     const client = getTtsAI();
@@ -178,49 +215,57 @@ app.post("/api/tts", async (req, res) => {
         ? voiceName
         : allowedPool[0];
 
-    const safeLangCode =
+    const normalizedInputLang =
       typeof languageCode === "string" && LANG_CODE_RE.test(languageCode.trim())
-        ? languageCode.trim().toUpperCase()
-        : "ES";
+        ? languageCode.trim().toLowerCase()
+        : "es";
+    const baseLang = normalizedInputLang.split("-")[0];
+    const bcp47 = normalizedInputLang.includes("-")
+      ? `${baseLang}-${normalizedInputLang.split("-")[1].toUpperCase()}`
+      : TTS_LOCALE_MAP[baseLang] || "es-ES";
 
-    const speedNote =
+    const personaStyle = TTS_VOICE_PERSONAS[selectedVoice] || TTS_VOICE_PERSONAS.Kore;
+    const pacingStyle =
       speed === "turtle"
-        ? "Speak slowly, clearly, and distinctly for a language learner."
-        : "Speak clearly and naturally at a friendly conversational pace.";
+        ? "Speak at a relaxed, unhurried learning pace—clear and gentle while keeping natural melody and connected flow, never robotic or choppy."
+        : "Speak at an effortless everyday conversational pace with natural rhythm, subtle rises and falls in pitch, and light breathing pauses at punctuation—never stiff, monotone, or announcer-like.";
 
-    const stylePrompt = `Native ${safeLangCode} pronunciation. ${speedNote}`;
+    const stylePrompt = `Authentic native ${bcp47} speaker. ${personaStyle} ${pacingStyle}`;
 
-    const ttsResponse = await client.models.generateContent({
-      model: "gemini-3.8-flash-lite-tts",
-      contents: [
+    const interaction = await client.interactions.create({
+      model: "gemini-3.8-flash-tts",
+      input: [
         {
-          role: "user",
-          parts: [
+          type: "text",
+          text: cleanText,
+          annotations: [
             {
-              text: text.trim().slice(0, 600),
-              speechMetadata: { style: stylePrompt },
+              type: "speech_metadata",
+              style: stylePrompt,
             },
           ],
         },
       ],
-      config: {
-        responseModalities: ["AUDIO"],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: selectedVoice },
+      response_format: { type: "audio" },
+      generation_config: {
+        speech_config: [
+          {
+            language: bcp47,
+            voice: selectedVoice,
           },
-        },
+        ],
       },
+      store: false,
     });
 
-    const inlineData = ttsResponse.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-    if (!inlineData?.data) {
+    const audio = interaction.output_audio;
+    if (!audio?.data) {
       return res.status(502).json({ error: "Audio non généré" });
     }
 
     return res.json({
-      audioBase64: inlineData.data,
-      mimeType: inlineData.mimeType || "audio/wav",
+      audioBase64: audio.data,
+      mimeType: audio.mime_type || "audio/wav",
       voiceName: selectedVoice,
       gender: safeGender,
     });

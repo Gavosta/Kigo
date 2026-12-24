@@ -3,25 +3,33 @@ import { Volume2, User, Sparkles, ChevronDown, Check } from 'lucide-react';
 import { SUPPORTED_LANGUAGES } from '../data/languages';
 import {
   VoiceGender,
+  KIGO_BUILTIN_VOICES,
   getInAppVoiceSettings,
   setInAppVoiceSettings,
+  getRankedVoicesForLanguage,
+  getBestNaturalVoice,
+  getVoicePreferences,
+  setVoicePreference,
+  isVoiceQualityNatural,
+  detectVoiceGender,
+  checkServerTtsAvailable,
   sounds,
   speakText,
 } from '../utils/audio';
 
 const SAMPLE_TEXT: Record<string, string> = {
-  es: 'Hola, bienvenido a Kigo. Vamos a aprender juntos hoy.',
-  en: 'Hello, welcome to Kigo. Let us practice speaking together today.',
-  fr: 'Bonjour et bienvenue sur Kigo. Apprenons ensemble avec plaisir.',
-  ja: 'こんにちは。Kigoへようこそ。一緒に楽しく学びましょう。',
-  it: 'Ciao, benvenuto su Kigo. Impariamo insieme oggi.',
-  de: 'Hallo und willkommen bei Kigo. Lass uns heute gemeinsam lernen.',
-  pt: 'Olá, bem-vindo ao Kigo. Vamos aprender juntos hoje.',
-  zh: '你好，欢迎来到 Kigo。让我们今天一起练习口语。',
-  ar: 'مرحباً بك في كيجو. لنتعلم التحدث معاً اليوم.',
-  ru: 'Здравствуйте! Добро пожаловать в Kigo. Давайте учиться вместе.',
-  ko: '안녕하세요. Kigo에 오신 것을 환영합니다. 오늘 함께 배워요.',
-  nl: 'Hallo en welkom bij Kigo. Laten we vandaag samen oefenen.',
+  es: '¡Hola! Qué alegría verte por aquí. Hoy vamos a practicar juntos de forma natural.',
+  en: 'Hey there! It is great to have you here. Let us practice speaking naturally together today.',
+  fr: 'Bonjour ! Ravi de vous retrouver. On s’entraîne ensemble tranquillement aujourd’hui ?',
+  ja: 'こんにちは！今日も一緒に、自然な表現を楽しく練習しましょうね。',
+  it: 'Ciao! Che piacere rivederti. Oggi ci esercitiamo insieme in modo naturale.',
+  de: 'Hallo! Schön, dass du da bist. Lass uns heute ganz entspannt zusammen üben.',
+  pt: 'Olá! Que bom ver você por aqui. Vamos praticar juntos de um jeito natural hoje.',
+  zh: '你好！很高兴见到你，我们今天就一起轻松地练习口语吧。',
+  ar: 'مرحباً! يسعدني وجودك هنا اليوم. هيا نتدرب على التحدث معاً بشكل طبيعي.',
+  ru: 'Привет! Как здорово снова тебя видеть. Давай сегодня попрактикуемся легко и естественно.',
+  ko: '안녕하세요! 오늘도 함께 만나서 반가워요. 자연스럽게 대화 연습해 봐요.',
+  nl: 'Hoi! Leuk dat je er weer bent. Laten we vandaag samen ontspannen oefenen.',
 };
 
 export const VoiceManager: React.FC<{ defaultLanguage?: string }> = ({ defaultLanguage = 'es' }) => {
@@ -29,10 +37,47 @@ export const VoiceManager: React.FC<{ defaultLanguage?: string }> = ({ defaultLa
   const [activeLanguage, setActiveLanguage] = useState<string>(defaultLanguage);
   const [isTesting, setIsTesting] = useState(false);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const [voiceList, setVoiceList] = useState<SpeechSynthesisVoice[]>([]);
+  const [selectedLocalUri, setSelectedLocalUri] = useState<string>('');
+  const [hasStudioVoices, setHasStudioVoices] = useState<boolean>(false);
   const pickerRef = useRef<HTMLDivElement>(null);
 
   const selectedLang =
     SUPPORTED_LANGUAGES.find((l) => l.id === activeLanguage) || SUPPORTED_LANGUAGES[0];
+  const genderVoices = KIGO_BUILTIN_VOICES.filter((v) => v.gender === settings.gender);
+
+  useEffect(() => {
+    let active = true;
+    void checkServerTtsAvailable().then((ok) => {
+      if (active) setHasStudioVoices(ok);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const refreshVoices = () => {
+      const ranked = getRankedVoicesForLanguage(activeLanguage, settings.gender);
+      setVoiceList(ranked);
+      const prefs = getVoicePreferences();
+      const savedUri = prefs[`${activeLanguage}:${settings.gender}`];
+      if (savedUri && ranked.some((v) => v.voiceURI === savedUri)) {
+        setSelectedLocalUri(savedUri);
+      } else {
+        const best = getBestNaturalVoice(activeLanguage, settings.gender);
+        setSelectedLocalUri(best?.voiceURI || '');
+      }
+    };
+
+    refreshVoices();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.addEventListener?.('voiceschanged', refreshVoices);
+      return () => {
+        window.speechSynthesis.removeEventListener?.('voiceschanged', refreshVoices);
+      };
+    }
+  }, [activeLanguage, settings.gender]);
 
   useEffect(() => {
     if (!langMenuOpen) return;
@@ -49,13 +94,6 @@ export const VoiceManager: React.FC<{ defaultLanguage?: string }> = ({ defaultLa
     };
   }, [langMenuOpen]);
 
-  const handleSelectGender = (gender: VoiceGender) => {
-    sounds.playTap();
-    const next = { gender, voiceId: gender === 'male' ? 'Charon' : 'Kore' };
-    setSettings(next);
-    setInAppVoiceSettings(next);
-  };
-
   const handleListen = (override = settings) => {
     setIsTesting(true);
     speakText(
@@ -64,8 +102,34 @@ export const VoiceManager: React.FC<{ defaultLanguage?: string }> = ({ defaultLa
       'normal',
       override
     );
-    window.setTimeout(() => setIsTesting(false), 1200);
+    window.setTimeout(() => setIsTesting(false), 1400);
   };
+
+  const handleSelectGender = (gender: VoiceGender) => {
+    sounds.playTap();
+    const defaultForGender = KIGO_BUILTIN_VOICES.find((v) => v.gender === gender)?.id || (gender === 'male' ? 'Charon' : 'Kore');
+    const next = { gender, voiceId: defaultForGender };
+    setSettings(next);
+    setInAppVoiceSettings(next);
+    handleListen(next);
+  };
+
+  const handleSelectPersona = (voiceId: string) => {
+    sounds.playTap();
+    const next = { ...settings, voiceId };
+    setSettings(next);
+    setInAppVoiceSettings(next);
+    handleListen(next);
+  };
+
+  const handleSelectLocalVoice = (uri: string) => {
+    sounds.playTap();
+    setSelectedLocalUri(uri);
+    setVoicePreference(activeLanguage, uri, settings.gender);
+    handleListen({ ...settings, overrideVoiceURI: uri });
+  };
+
+  const activeLocalVoice = voiceList.find((v) => v.voiceURI === selectedLocalUri) || voiceList[0];
 
   return (
     <section className="rounded-3xl border border-cyan-500/25 bg-slate-900/90 p-4 space-y-3.5 shadow-sm">
@@ -76,10 +140,12 @@ export const VoiceManager: React.FC<{ defaultLanguage?: string }> = ({ defaultLa
           </div>
           <div>
             <h3 className="text-sm font-black text-white">
-              Voix intégrées Kigo
+              Voix naturelles Kigo
             </h3>
             <p className="text-[11px] text-slate-400">
-              Voix du téléphone · Fonctionne sans internet
+              {hasStudioVoices
+                ? 'Voix studio actives · Intonation expressive'
+                : 'Voix de votre appareil · Pauses naturelles'}
             </p>
           </div>
         </div>
@@ -120,6 +186,61 @@ export const VoiceManager: React.FC<{ defaultLanguage?: string }> = ({ defaultLa
           </button>
         </div>
       </div>
+
+      {/* Personnalités vocales studio (affichées uniquement lorsque actives) */}
+      {hasStudioVoices && (
+        <div className="space-y-1.5">
+          <span className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider">
+            Timbre préféré
+          </span>
+          <div className="grid grid-cols-2 gap-1.5">
+            {genderVoices.map((voice) => {
+              const active = settings.voiceId === voice.id;
+              return (
+                <button
+                  key={voice.id}
+                  type="button"
+                  onClick={() => handleSelectPersona(voice.id)}
+                  className={`px-3 py-2 rounded-xl border text-left transition cursor-pointer ${
+                    active
+                      ? 'border-cyan-400/70 bg-cyan-500/15 text-white'
+                      : 'border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-700'
+                  }`}
+                >
+                  <div className="text-xs font-bold truncate">{voice.label.replace(/\s*\([^)]*\)/, '')}</div>
+                  <div className="text-[10px] text-slate-400 truncate">{voice.tone}</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Choix des vraies voix installées sur cet appareil */}
+      {!hasStudioVoices && voiceList.length > 0 && (
+        <div className="space-y-1.5">
+          <label htmlFor="local-voice-select" className="block text-[11px] font-bold text-slate-300">
+            Voix disponibles sur votre appareil ({voiceList.length})
+          </label>
+          <select
+            id="local-voice-select"
+            value={selectedLocalUri}
+            onChange={(e) => handleSelectLocalVoice(e.target.value)}
+            className="w-full min-h-[38px] rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-white focus:border-cyan-400"
+          >
+            {voiceList.slice(0, 15).map((v) => {
+              const g = detectVoiceGender(v);
+              const gTag = g === 'male' ? ' · Homme' : g === 'female' ? ' · Femme' : '';
+              const qTag = isVoiceQualityNatural(v) ? ' · Naturelle' : '';
+              return (
+                <option key={v.voiceURI} value={v.voiceURI}>
+                  {v.name}{gTag}{qTag} ({v.lang})
+                </option>
+              );
+            })}
+          </select>
+        </div>
+      )}
 
       {/* Test rapide sur la langue souhaitée */}
       <div className="pt-1 space-y-2" ref={pickerRef}>
@@ -190,9 +311,17 @@ export const VoiceManager: React.FC<{ defaultLanguage?: string }> = ({ defaultLa
         )}
       </div>
 
-      <p className="text-[10px] text-slate-400 flex items-center gap-1.5">
-        <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-        <span>Si une langue n'a pas de voix, Kigo propose de l'installer en un clic.</span>
+      <p className="text-[10px] text-slate-400 flex items-start gap-1.5 leading-relaxed">
+        <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" />
+        <span>
+          {hasStudioVoices
+            ? 'Chaque timbre (Clara, Camille, Marc, Lucas, Léo) utilise une vraie voix distincte avec respiration et intonation naturelles.'
+            : voiceList.length === 1
+            ? `Votre navigateur n’a qu’une seule voix installée pour cette langue (${activeLocalVoice?.name}). Ouvrez Kigo dans Microsoft Edge pour obtenir gratuitement plusieurs vraies voix homme/femme « Online Natural ».`
+            : activeLocalVoice && !isVoiceQualityNatural(activeLocalVoice)
+            ? 'Astuce gratuite : ouvrez Kigo dans Microsoft Edge (voix « Online Natural » incluses), Safari (voix Améliorée/Siri) ou installez les voix HD Google sur Android pour un rendu nettement plus humain.'
+            : 'Respiration et micro-pauses naturelles activées automatiquement aux ponctuations.'}
+        </span>
       </p>
     </section>
   );

@@ -41,6 +41,7 @@ export const KIGO_BUILTIN_VOICES: KigoVoiceOption[] = [
 export interface InAppVoiceSettings {
   gender: VoiceGender;
   voiceId: string;
+  overrideVoiceURI?: string;
 }
 
 const VOICE_SETTINGS_KEY = 'kigo_inapp_voice_settings_v2';
@@ -219,10 +220,14 @@ export function getVoicePreferences(): Record<string, string> {
   }
 }
 
-export function setVoicePreference(languageId: string, voiceURI: string): void {
+export function setVoicePreference(languageId: string, voiceURI: string, gender?: VoiceGender): void {
   try {
     const prefs = getVoicePreferences();
-    prefs[languageId] = voiceURI;
+    if (gender) {
+      prefs[`${languageId}:${gender}`] = voiceURI;
+    } else {
+      prefs[languageId] = voiceURI;
+    }
     localStorage.setItem(VOICE_PREFS_KEY, JSON.stringify(prefs));
   } catch {
     // ignore
@@ -259,9 +264,311 @@ if (typeof window !== 'undefined') {
 
 let activeServerAudio: HTMLAudioElement | null = null;
 const serverTtsCache = new Map<string, string>();
-const MAX_TTS_CACHE_ITEMS = 40;
+const MAX_TTS_CACHE_ITEMS = 100;
+
+let serverTtsStatus: 'unknown' | 'available' | 'unavailable' = 'unknown';
+let serverTtsCheckedAt = 0;
+let serverTtsCheckPromise: Promise<boolean> | null = null;
+const SERVER_TTS_RETRY_MS = 30_000;
+
+const LANG_BCP47_MAP: Record<string, string> = {
+  es: 'es-ES',
+  en: 'en-US',
+  ja: 'ja-JP',
+  it: 'it-IT',
+  de: 'de-DE',
+  fr: 'fr-FR',
+  pt: 'pt-BR',
+  zh: 'zh-CN',
+  ar: 'ar-SA',
+  ru: 'ru-RU',
+  ko: 'ko-KR',
+  nl: 'nl-NL',
+};
+
+const MALE_VOICE_HINT_RE =
+  /\b(male|homme|man|men|masculin|david|mark|daniel|thomas|pablo|carlos|diego|jorge|alvaro|mateo|sergio|manuel|rafael|pedro|alejandro|javier|luca|matteo|marco|giovanni|alessandro|andrea|lorenzo|stefan|hans|conrad|florian|felix|lukas|jonas|max|paul|henri|remy|antoine|julien|nicolas|olivier|sebastien|benoit|mathieu|kenji|hiro|keita|otohiko|ichio|jun|hyunwoo|minho|jihoon|guilherme|antonio|thiago|bruno|dmitry|ivan|pavel|yuri|hamed|tariq|omar|khaled|maarten|bram|daan|guy|ryan|andrew|brian|christopher|eric|liam|william|james|oliver|george|arthur|adam|aaron|reed|eddy|rocko|albert|martin|rishi|gordon|leo|noah|theo)\b/i;
+const FEMALE_VOICE_HINT_RE =
+  /\b(female|femme|woman|women|feminin|zira|samantha|victoria|susan|aria|jenny|ava|emma|zoe|allison|karen|kate|serena|fiona|moira|tessa|monica|paulina|elena|lucia|laura|elvira|carmen|sofia|valentina|maria|isabel|paloma|marisol|helena|paola|alice|federica|elsa|isabella|giulia|chiara|silvia|beatrice|anna|katrin|amala|hedda|vicki|katja|marlene|petra|sabine|marie|julie|denise|amelie|audrey|vivienne|hortense|chloe|camille|sophie|celine|claire|sarah|kyoko|haruka|nanami|luciana|francisca|camila|leticia|yuna|sunhi|jiyeon|seoyeon|svetlana|milena|katya|irina|zariyah|salma|leila|amira|fatima|colette|fenna|lotte|sandy|shelley|xiaoxiao|huihui|yaoyao|lili|tingting|meijia)\b/i;
+
+const NEURAL_VOICE_RE = /\b(natural|neural|wavenet|studio|multilingual|hd|online)\b/i;
+const PREMIUM_APPLE_RE = /\b(premium|enhanced|siri|samantha|am[eé]lie|audrey|thomas|m[oó]nica|paulina|jorge|federica|luca|anna|kyoko|yuna|luciana)\b/i;
+const ROBOTIC_VOICE_RE = /\b(espeak|festival|mbrola|compact|sapi|desktop|sam|fred|ralph|trinoids|zarvox|whisper|bells|boing|bubbles|cellos|deranged|good news|bad news|hysterical|organ|pipe|albert|jester)\b/i;
+
+export function sanitizeTextForSpeech(raw: string): string {
+  return raw
+    // Strip emojis & pictographs so TTS never reads "smiling face" aloud
+    .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, ' ')
+    // Strip markdown formatting symbols
+    .replace(/[`*_~#>]+/g, '')
+    // Keep link text only
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    // Remove bare URLs
+    .replace(/https?:\/\/\S+/gi, '')
+    // Clean duplicate spaces and normalize punctuation spacing
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/([,.;:!?])([^\s\d"'»”’)\]])/g, '$1 $2')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function getBcp47ForLang(langCode: string): { normalizedCode: string; baseCode: string; bcp47: string } {
+  const normalizedCode = String(langCode || 'es').trim().toLowerCase().replace('_', '-');
+  const baseCode = normalizedCode.split('-')[0];
+  const bcp47 = LANG_BCP47_MAP[normalizedCode] || LANG_BCP47_MAP[baseCode] || normalizedCode;
+  return { normalizedCode, baseCode, bcp47 };
+}
+
+function isRemoteGoogleVoiceWithoutGender(voice: SpeechSynthesisVoice | null | undefined): boolean {
+  if (!voice?.name) return false;
+  return (
+    /\bgoogle\b/i.test(voice.name) &&
+    voice.localService === false &&
+    !MALE_VOICE_HINT_RE.test(voice.name) &&
+    !FEMALE_VOICE_HINT_RE.test(voice.name)
+  );
+}
+
+function scoreNaturalVoice(
+  voice: SpeechSynthesisVoice,
+  normalizedCode: string,
+  bcp47: string,
+  gender: VoiceGender
+): number {
+  const name = voice.name || '';
+  const lang = (voice.lang || '').toLowerCase().replace('_', '-');
+  const target = bcp47.toLowerCase();
+  let score = 0;
+
+  // Priority #1: match requested gender so toggling Voix Femme <-> Voix Homme genuinely switches voices!
+  let detected: VoiceGender | null =
+    MALE_VOICE_HINT_RE.test(name) && !FEMALE_VOICE_HINT_RE.test(name)
+      ? 'male'
+      : FEMALE_VOICE_HINT_RE.test(name) && !MALE_VOICE_HINT_RE.test(name)
+      ? 'female'
+      : null;
+
+  // Desktop Chrome's unnamed remote "Google <lang>" voices are female and IGNORE utterance.pitch!
+  // Deprioritize them for male selection so a real male voice (or pitch-capable local voice) wins.
+  const isUnnamedRemoteGoogle = isRemoteGoogleVoiceWithoutGender(voice);
+  if (isUnnamedRemoteGoogle && !detected) {
+    detected = 'female';
+  }
+
+  if (detected === gender) score += 260;
+  else if (detected !== null && detected !== gender) score -= 260;
+
+  // Priority #2: within the same gender tier, prefer neural / natural / Google / Apple enhanced voices
+  if (NEURAL_VOICE_RE.test(name)) score += 120;
+  if (/online\s*\(natural\)/i.test(name)) score += 45;
+  if (/\bgoogle\b/i.test(name)) score += 80;
+  if (PREMIUM_APPLE_RE.test(name)) score += 55;
+  if (voice.localService === false && !ROBOTIC_VOICE_RE.test(name)) score += 20;
+
+  // When no exact gender match exists, prefer local voices (which actually respect pitch!)
+  if (voice.localService === true && gender === 'male' && detected !== 'male') {
+    score += 40;
+  }
+
+  // Penalize robotic legacy synthesizers within the same gender tier (never overriding a real gender match)
+  if (ROBOTIC_VOICE_RE.test(name)) score -= 90;
+
+  // Exact locale match beats regional fallback
+  if (lang === target || lang === normalizedCode) score += 28;
+  else if (lang.startsWith(target.split('-')[0] + '-')) score += 12;
+
+  return score;
+}
+
+export function getRankedVoicesForLanguage(
+  langCode: string,
+  gender: VoiceGender = getInAppVoiceSettings().gender
+): SpeechSynthesisVoice[] {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+  const voices = window.speechSynthesis.getVoices();
+  if (!voices.length) return [];
+
+  const { normalizedCode, baseCode, bcp47 } = getBcp47ForLang(langCode);
+  const matching = voices.filter((v) => {
+    const vl = (v.lang || '').toLowerCase().replace('_', '-');
+    return vl === bcp47.toLowerCase() || vl === normalizedCode || vl.startsWith(baseCode + '-') || vl === baseCode;
+  });
+
+  return [...matching].sort(
+    (a, b) => scoreNaturalVoice(b, normalizedCode, bcp47, gender) - scoreNaturalVoice(a, normalizedCode, bcp47, gender)
+  );
+}
+
+export function detectVoiceGender(voice: SpeechSynthesisVoice | null | undefined): VoiceGender | null {
+  const name = voice?.name || '';
+  if (!name) return null;
+  if (MALE_VOICE_HINT_RE.test(name) && !FEMALE_VOICE_HINT_RE.test(name)) return 'male';
+  if (FEMALE_VOICE_HINT_RE.test(name) && !MALE_VOICE_HINT_RE.test(name)) return 'female';
+  if (isRemoteGoogleVoiceWithoutGender(voice)) return 'female';
+  return null;
+}
+
+export function getBestNaturalVoice(
+  langCode: string,
+  gender: VoiceGender = getInAppVoiceSettings().gender,
+  overrideVoiceURI?: string
+): SpeechSynthesisVoice | null {
+  const ranked = getRankedVoicesForLanguage(langCode, gender);
+  if (!ranked.length) return null;
+
+  if (overrideVoiceURI) {
+    const direct = ranked.find((v) => v.voiceURI === overrideVoiceURI);
+    if (direct) return direct;
+  }
+
+  const { normalizedCode, baseCode } = getBcp47ForLang(langCode);
+  const preferences = getVoicePreferences();
+  // Scope manual overrides by gender so toggling Femme <-> Homme always switches voices!
+  const genderSpecificURI =
+    preferences[`${normalizedCode}:${gender}`] || preferences[`${baseCode}:${gender}`];
+  if (genderSpecificURI) {
+    const preferred = ranked.find((v) => v.voiceURI === genderSpecificURI);
+    if (preferred) return preferred;
+  }
+
+  return ranked[0];
+}
+
+export function isVoiceQualityNatural(voice: SpeechSynthesisVoice | null | undefined): boolean {
+  if (!voice?.name) return false;
+  return (NEURAL_VOICE_RE.test(voice.name) || /\bgoogle\b/i.test(voice.name) || /\b(premium|enhanced|siri)\b/i.test(voice.name)) && !ROBOTIC_VOICE_RE.test(voice.name);
+}
+
+export async function checkServerTtsAvailable(): Promise<boolean> {
+  const now = Date.now();
+  if (serverTtsStatus === 'available') return true;
+  if (serverTtsStatus === 'unavailable' && now - serverTtsCheckedAt < SERVER_TTS_RETRY_MS) {
+    return false;
+  }
+  if (serverTtsCheckPromise) return serverTtsCheckPromise;
+
+  serverTtsCheckPromise = (async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/health`, {
+        signal: AbortSignal.timeout(2000),
+      });
+      if (!res.ok) {
+        serverTtsStatus = 'unavailable';
+        serverTtsCheckedAt = Date.now();
+        return false;
+      }
+      const data = (await res.json()) as { hasApiKey?: boolean };
+      serverTtsStatus = data?.hasApiKey ? 'available' : 'unavailable';
+      serverTtsCheckedAt = Date.now();
+      return serverTtsStatus === 'available';
+    } catch {
+      serverTtsStatus = 'unavailable';
+      serverTtsCheckedAt = Date.now();
+      return false;
+    } finally {
+      serverTtsCheckPromise = null;
+    }
+  })();
+
+  return serverTtsCheckPromise;
+}
+
+// Warm up server TTS availability check lazily in browser
+if (typeof window !== 'undefined') {
+  window.setTimeout(() => {
+    void checkServerTtsAvailable();
+  }, 400);
+}
+
+let activeSpeechTimers: number[] = [];
+
+function clearSpeechTimers(): void {
+  if (typeof window === 'undefined') return;
+  for (const id of activeSpeechTimers) {
+    window.clearTimeout(id);
+  }
+  activeSpeechTimers = [];
+}
+
+function scheduleSpeechTimer(fn: () => void, ms: number): void {
+  if (typeof window === 'undefined') return;
+  const id = window.setTimeout(() => {
+    activeSpeechTimers = activeSpeechTimers.filter((t) => t !== id);
+    fn();
+  }, ms);
+  activeSpeechTimers.push(id);
+}
+
+interface SpeechChunk {
+  text: string;
+  pauseAfterMs: number;
+  rateOffset: number;
+}
+
+/**
+ * Découpe un texte en groupes de souffle naturels pour éviter l'effet monotone
+ * et introduire des micro-pauses réalistes aux ponctuations.
+ */
+function splitIntoNaturalBreathChunks(text: string): SpeechChunk[] {
+  const cleaned = text.trim();
+  if (!cleaned) return [];
+
+  // Sépare aux fins de phrase (incluant ponctuation CJK) tout en gardant la ponctuation attachée
+  const rawSentences = cleaned
+    .split(/(?<=[.!?…。！？])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const chunks: SpeechChunk[] = [];
+
+  for (const sentence of rawSentences) {
+    // Découpe les phrases longues aux virgules / deux-points / tirets pour garder un souffle naturel
+    const wordCount = sentence.split(/\s+/).length;
+    const subParts =
+      wordCount > 9 || /[:;—]/.test(sentence)
+        ? sentence
+            .split(/(?<=[,;:—،؛、])\s+/)
+            .map((p) => p.trim())
+            .filter(Boolean)
+        : [sentence];
+
+    subParts.forEach((part, idx) => {
+      const isLastInSentence = idx === subParts.length - 1;
+      const endsWithQuestion = /[?？]$/.test(part);
+      const endsWithExclamation = /[!！]$/.test(part);
+      const endsWithStrongPause = /[;:—；：]$/.test(part);
+      const endsWithComma = /[,،、]$/.test(part);
+
+      let pauseAfterMs = 0;
+      if (isLastInSentence) {
+        pauseAfterMs = endsWithQuestion || endsWithExclamation ? 310 : 260;
+      } else if (endsWithStrongPause) {
+        pauseAfterMs = 190;
+      } else if (endsWithComma) {
+        pauseAfterMs = 120;
+      }
+
+      // Micro-variation de débit humaine (sans altérer la hauteur de voix)
+      const partWords = part.split(/\s+/).length;
+      let rateOffset = 0;
+      if (endsWithQuestion) rateOffset = -0.03;
+      else if (partWords <= 2 && isLastInSentence) rateOffset = -0.025;
+      else if (idx === 0 && subParts.length > 1) rateOffset = 0.01;
+
+      chunks.push({ text: part, pauseAfterMs, rateOffset });
+    });
+  }
+
+  // Pas de pause inutile après le tout dernier segment
+  if (chunks.length > 0) {
+    chunks[chunks.length - 1].pauseAfterMs = 0;
+  }
+
+  return chunks;
+}
 
 function stopCurrentPlayback(): void {
+  clearSpeechTimers();
   if (activeServerAudio) {
     try {
       activeServerAudio.pause();
@@ -312,13 +619,14 @@ export async function openVoiceInstall(): Promise<boolean> {
 async function speakWithServerTts(
   text: string,
   normalizedCode: string,
+  bcp47: string,
   speed: 'normal' | 'turtle',
   gender: VoiceGender,
   voiceName: string | undefined,
   requestId: number
 ): Promise<boolean> {
   try {
-    const cacheKey = `${normalizedCode}|${gender}|${voiceName || ''}|${speed}|${text.slice(0, 600)}`;
+    const cacheKey = `${bcp47}|${gender}|${voiceName || ''}|${speed}|${text.slice(0, 600)}`;
     let dataUrl = serverTtsCache.get(cacheKey);
     if (!dataUrl) {
       const res = await fetch(`${API_BASE_URL}/api/tts`, {
@@ -326,13 +634,18 @@ async function speakWithServerTts(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text: text.slice(0, 600),
-          languageCode: normalizedCode.split('-')[0],
+          languageCode: bcp47 || normalizedCode,
           gender,
           voiceName,
           speed,
         }),
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(12000),
       });
+      if (res.status === 503) {
+        serverTtsStatus = 'unavailable';
+        serverTtsCheckedAt = Date.now();
+        return false;
+      }
       if (!res.ok) return false;
       const data = (await res.json()) as { audioBase64?: string; mimeType?: string };
       if (!data?.audioBase64) return false;
@@ -343,6 +656,7 @@ async function speakWithServerTts(
         if (oldestKey) serverTtsCache.delete(oldestKey);
       }
       serverTtsCache.set(cacheKey, dataUrl);
+      serverTtsStatus = 'available';
     }
 
     if (requestId !== speechRequestId) return true;
@@ -372,11 +686,24 @@ function errorToText(e: unknown): string {
 async function speakNative(
   text: string,
   languageCode: string,
+  normalizedCode: string,
   bcp47: string,
   speed: 'normal' | 'turtle',
   gender: VoiceGender,
+  voiceName: string | undefined,
   requestId: number
 ): Promise<void> {
+  // Prioritize Gemini Studio TTS when configured (much more natural than Android's default engine)
+  const canTryServer = serverTtsStatus !== 'unavailable' || Date.now() - serverTtsCheckedAt >= SERVER_TTS_RETRY_MS;
+  if (canTryServer) {
+    const serverReady = serverTtsStatus === 'available' ? true : await checkServerTtsAvailable();
+    if (requestId !== speechRequestId) return;
+    if (serverReady) {
+      const ok = await speakWithServerTts(text, normalizedCode, bcp47, speed, gender, voiceName, requestId);
+      if (ok || requestId !== speechRequestId) return;
+    }
+  }
+
   const base = bcp47.split('-')[0].toLowerCase();
 
   // Langues à essayer : celle demandée, la langue seule, puis toute variante installée (es-US, es-MX…)
@@ -399,8 +726,9 @@ async function speakNative(
       await KigoVoice.speak({
         text,
         lang,
-        rate: speed === 'turtle' ? 0.6 : 0.95,
-        pitch: gender === 'male' ? 0.85 : 1.05,
+        rate: speed === 'turtle' ? 0.72 : 0.98,
+        // Android KigoVoice does not expose voice URI selection, so apply a clear pitch separation for Homme vs Femme
+        pitch: gender === 'male' ? 0.8 : 1.06,
       });
       return; // lecture réussie
     } catch (e) {
@@ -418,91 +746,140 @@ function speakWithBrowser(
   speed: 'normal' | 'turtle',
   gender: VoiceGender,
   voiceName: string | undefined,
+  overrideVoiceURI: string | undefined,
   requestId: number
 ): boolean {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    void speakWithServerTts(text, normalizedCode, speed, gender, voiceName, requestId);
+    void speakWithServerTts(text, normalizedCode, bcp47, speed, gender, voiceName, requestId);
     return true;
   }
-  const synth = window.speechSynthesis;
-  try {
-    synth.cancel();
-    synth.resume();
 
-    const utterance = new SpeechSynthesisUtterance(text.trim());
-    utterance.lang = bcp47 || 'es-ES';
-    utterance.rate = speed === 'turtle' ? 0.65 : 0.95;
-    utterance.pitch = gender === 'male' ? 0.85 : 1.05;
-    utterance.volume = 1;
+  const playLocalVoice = () => {
+    if (requestId !== speechRequestId) return;
+    const synth = window.speechSynthesis;
+    try {
+      synth.cancel();
 
-    const chooseVoice = () => {
-      if (requestId !== speechRequestId) return;
-      const voices = synth.getVoices();
-      const normalizedTarget = utterance.lang.toLowerCase();
-      const preferences = getVoicePreferences();
-      const preferredURI = preferences[normalizedCode];
-      const preferredVoice = preferredURI ? voices.find((v) => v.voiceURI === preferredURI) : undefined;
+      const baseRate = speed === 'turtle' ? 0.74 : 0.96;
+      const chunks = splitIntoNaturalBreathChunks(text);
+      if (!chunks.length) return;
 
-      const langVoices = voices.filter(
-        (v) =>
-          v.lang.toLowerCase().replace('_', '-') === normalizedTarget ||
-          v.lang.toLowerCase().replace('_', '-').startsWith(normalizedCode) ||
-          v.lang.toLowerCase().replace('_', '-').startsWith(normalizedTarget.split('-')[0])
-      );
+      const speakChunksSequentially = (bestVoice: SpeechSynthesisVoice | null) => {
+        const detectedGender = detectVoiceGender(bestVoice);
+        const prefs = getVoicePreferences();
+        const isManualChoice = Boolean(
+          overrideVoiceURI ||
+            prefs[`${normalizedCode}:${gender}`] ||
+            prefs[`${normalizedCode.split('-')[0]}:${gender}`]
+        );
+        // Keep pitch pure (1.0) for matched-gender or manually picked voices.
+        // If auto-selected voice does not match requested gender, shift pitch clearly so Homme/Femme is unmistakably distinct.
+        let targetPitch = 1.0;
+        if (!isManualChoice && detectedGender !== gender) {
+          targetPitch = gender === 'male' ? 0.74 : 1.1;
+        }
 
-      const genderHintRe =
-        gender === 'male'
-          ? /\b(male|homme|man|david|mark|daniel|thomas|pablo|carlos|diego|jorge|luca|matteo|stefan|hans|paul|henri|kenji|hiro|jun)\b/i
-          : /\b(female|femme|woman|zira|samantha|victoria|susan|monica|paulina|elena|lucia|laura|alice|federica|anna|katrin|marie|julie|kyoko|haruka)\b/i;
+        const speakAtIndex = (index: number) => {
+          if (requestId !== speechRequestId || index >= chunks.length) return;
+          const chunk = chunks[index];
+          const utterance = new SpeechSynthesisUtterance(chunk.text);
+          utterance.lang = bestVoice?.lang || bcp47 || 'es-ES';
+          if (bestVoice) utterance.voice = bestVoice;
+          utterance.rate = Math.max(0.62, Math.min(1.15, baseRate + chunk.rateOffset));
+          utterance.pitch = targetPitch;
+          utterance.volume = 1;
 
-      const matchingVoice =
-        preferredVoice ||
-        langVoices.find((v) => genderHintRe.test(v.name)) ||
-        langVoices[0];
-
-      // Si aucune voix locale ne correspond à cette langue, tenter la synthèse vocale serveur (/api/tts)
-      if (!matchingVoice && voices.length > 0) {
-        void speakWithServerTts(text, normalizedCode, speed, gender, voiceName, requestId).then((ok) => {
-          if (!ok && requestId === speechRequestId) {
-            try {
-              synth.speak(utterance);
-              synth.resume();
-            } catch {
-              // ignore
+          const proceedNext = () => {
+            if (requestId !== speechRequestId) return;
+            if (index + 1 < chunks.length) {
+              if (chunk.pauseAfterMs > 0) {
+                scheduleSpeechTimer(() => speakAtIndex(index + 1), chunk.pauseAfterMs);
+              } else {
+                speakAtIndex(index + 1);
+              }
             }
+          };
+
+          utterance.onend = proceedNext;
+          utterance.onerror = () => {
+            if (requestId !== speechRequestId) return;
+            proceedNext();
+          };
+
+          try {
+            synth.speak(utterance);
+            if (synth.paused) synth.resume();
+          } catch {
+            proceedNext();
           }
-        });
-        return;
-      }
+        };
 
-      if (matchingVoice) utterance.voice = matchingVoice;
-      try {
-        synth.speak(utterance);
-        synth.resume();
-      } catch {
-        // ignore
-      }
-    };
-
-    const availableVoices = synth.getVoices();
-    if (availableVoices.length) {
-      chooseVoice();
-    } else {
-      let completed = false;
-      const finish = () => {
-        if (completed || requestId !== speechRequestId) return;
-        completed = true;
-        synth.removeEventListener?.('voiceschanged', finish);
-        chooseVoice();
+        // Petit délai de 40ms après cancel() pour éviter que Chrome/Safari ne coupe la 1re syllabe
+        scheduleSpeechTimer(() => speakAtIndex(0), 40);
       };
-      synth.addEventListener?.('voiceschanged', finish, { once: true });
-      window.setTimeout(finish, 300);
+
+      const chooseAndSpeak = () => {
+        if (requestId !== speechRequestId) return;
+        const voices = synth.getVoices();
+        const bestVoice = getBestNaturalVoice(normalizedCode, gender, overrideVoiceURI);
+
+        if (!bestVoice && voices.length > 0) {
+          // No matching local voice installed — try server TTS as backup
+          void speakWithServerTts(text, normalizedCode, bcp47, speed, gender, voiceName, requestId).then((ok) => {
+            if (!ok && requestId === speechRequestId) {
+              speakChunksSequentially(null);
+            }
+          });
+          return;
+        }
+
+        speakChunksSequentially(bestVoice);
+      };
+
+      const availableVoices = synth.getVoices();
+      if (availableVoices.length) {
+        chooseAndSpeak();
+      } else {
+        let completed = false;
+        const finish = () => {
+          if (completed || requestId !== speechRequestId) return;
+          completed = true;
+          synth.removeEventListener?.('voiceschanged', finish);
+          chooseAndSpeak();
+        };
+        synth.addEventListener?.('voiceschanged', finish, { once: true });
+        scheduleSpeechTimer(finish, 300);
+      }
+    } catch {
+      void speakWithServerTts(text, normalizedCode, bcp47, speed, gender, voiceName, requestId);
     }
-    return true;
-  } catch {
-    void speakWithServerTts(text, normalizedCode, speed, gender, voiceName, requestId);
+  };
+
+  // Prioritize Gemini Studio TTS whenever available (0ms fallback to local natural voice if unavailable)
+  const cacheKey = `${bcp47}|${gender}|${voiceName || ''}|${speed}|${text.slice(0, 600)}`;
+  if (serverTtsCache.has(cacheKey) || serverTtsStatus === 'available') {
+    void speakWithServerTts(text, normalizedCode, bcp47, speed, gender, voiceName, requestId).then((ok) => {
+      if (!ok && requestId === speechRequestId) playLocalVoice();
+    });
     return true;
   }
+
+  if (serverTtsStatus === 'unknown' || Date.now() - serverTtsCheckedAt >= SERVER_TTS_RETRY_MS) {
+    void checkServerTtsAvailable().then((available) => {
+      if (requestId !== speechRequestId) return;
+      if (available) {
+        void speakWithServerTts(text, normalizedCode, bcp47, speed, gender, voiceName, requestId).then((ok) => {
+          if (!ok && requestId === speechRequestId) playLocalVoice();
+        });
+      } else {
+        playLocalVoice();
+      }
+    });
+    return true;
+  }
+
+  playLocalVoice();
+  return true;
 }
 
 export function speakText(
@@ -515,33 +892,21 @@ export function speakText(
 
   unlockMobileAudio();
 
-  const langMap: Record<string, string> = {
-    es: 'es-ES',
-    en: 'en-US',
-    ja: 'ja-JP',
-    it: 'it-IT',
-    de: 'de-DE',
-    fr: 'fr-FR',
-    pt: 'pt-BR',
-    zh: 'zh-CN',
-    ar: 'ar-SA',
-    ru: 'ru-RU',
-    ko: 'ko-KR',
-    nl: 'nl-NL',
-  };
-  const cleanText = text.trim();
-  const normalizedCode = String(langCode).trim().toLowerCase().replace('_', '-');
-  const bcp47 = langMap[normalizedCode] || normalizedCode;
+  const cleanText = sanitizeTextForSpeech(text);
+  if (!cleanText) return false;
+
+  const { normalizedCode, bcp47 } = getBcp47ForLang(langCode);
   const requestId = ++speechRequestId;
   const savedSettings = getInAppVoiceSettings();
   const gender: VoiceGender = overrideSettings?.gender || savedSettings.gender;
   const voiceName: string | undefined = overrideSettings?.voiceId || savedSettings.voiceId;
+  const overrideVoiceURI: string | undefined = overrideSettings?.overrideVoiceURI;
 
   stopCurrentPlayback();
 
   if (isNativePlatform()) {
-    void speakNative(cleanText, normalizedCode, bcp47, speed, gender, requestId);
+    void speakNative(cleanText, normalizedCode, normalizedCode, bcp47, speed, gender, voiceName, requestId);
     return true;
   }
-  return speakWithBrowser(cleanText, normalizedCode, bcp47, speed, gender, voiceName, requestId);
+  return speakWithBrowser(cleanText, normalizedCode, bcp47, speed, gender, voiceName, overrideVoiceURI, requestId);
 }
