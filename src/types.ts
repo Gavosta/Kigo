@@ -31,7 +31,6 @@ export interface UserStats {
   hearts: number;
   maxHearts: number;
   level: number;
-  league: 'Bronze' | 'Argent' | 'Or' | 'Saphir' | 'Diamant';
   selectedLanguage: SupportedLanguageId;
   weeklyXp: number;
   username: string;
@@ -55,9 +54,8 @@ export interface UserStats {
   recapCompletedLevels?: number[];
 }
 
-export type AppTabId = 'learn' | 'ai_chat' | 'leaderboard' | 'quests' | 'shop_profile';
+export type AppTabId = 'learn' | 'ai_chat' | 'quests' | 'shop_profile';
 export type QuestsSubTab = 'daily' | 'weekly' | 'achievements';
-export type LeaderboardSubTab = 'league' | 'friends';
 export type AITutorLevel = 'débutant' | 'intermédiaire' | 'avancé';
 
 export interface UserPreferences {
@@ -65,7 +63,6 @@ export interface UserPreferences {
   curriculumCategoryFilter: UnitCategory | 'all';
   selectedUnitIdByLang: Record<string, string>;
   questsActiveTab: QuestsSubTab;
-  leaderboardActiveTab: LeaderboardSubTab;
   aiTutorScenarioId: string;
   aiTutorLevel: AITutorLevel;
   soundEffectsEnabled: boolean;
@@ -234,20 +231,7 @@ export interface Achievement {
   rewardGems?: number;
   rewardXp?: number;
   unlockedAt?: number;
-  category?: 'streak' | 'polyglot' | 'league' | 'perfection' | 'unlocker' | 'vocab' | 'xp';
-}
-
-export interface FriendLeaderboardUser {
-  id: string;
-  name: string;
-  avatar: string;
-  xp: number;
-  streak: number;
-  isFriend: boolean;
-  isCurrentUser: boolean;
-  statusText?: string;
-  recentActivity?: string;
-  cheersReceived?: number;
+  category?: 'streak' | 'polyglot' | 'perfection' | 'unlocker' | 'vocab' | 'xp';
 }
 
 export interface ConversationMessage {

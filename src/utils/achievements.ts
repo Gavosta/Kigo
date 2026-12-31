@@ -3,7 +3,6 @@ import {
   UserStats,
   VocabularyCard,
   LessonHistoryEntry,
-  FriendLeaderboardUser,
 } from '../types';
 import { INITIAL_ACHIEVEMENTS } from '../data/learningData';
 
@@ -12,7 +11,6 @@ export interface AchievementEvaluationContext {
   completedLessonIds: string[];
   vocabularyCards: VocabularyCard[];
   lessonHistory: LessonHistoryEntry[];
-  leaderboard?: FriendLeaderboardUser[];
 }
 
 /**
@@ -26,7 +24,7 @@ export function evaluateAchievements(
   updatedAchievements: Achievement[];
   newlyUnlocked: Achievement[];
 } {
-  const { stats, vocabularyCards, leaderboard = [] } = context;
+  const { stats, vocabularyCards } = context;
 
   // Compute metrics
   const currentStreak = stats.streak || 0;
@@ -38,14 +36,13 @@ export function evaluateAchievements(
     (c) => c.masteryLevel === 'maitrise'
   ).length;
 
-  // Determine user rank in leaderboard
-  const sortedLeaderboard = [...leaderboard].sort((a, b) => b.xp - a.xp);
-  const currentUserRank = sortedLeaderboard.findIndex((u) => u.isCurrentUser);
-  const isTopThreeInLeague = currentUserRank >= 0 && currentUserRank < 3;
-
   // Ensure all initial achievements exist in current list (for schema migration)
   const achievementMap = new Map<string, Achievement>();
-  currentAchievements.forEach((a) => achievementMap.set(a.id, a));
+  currentAchievements.forEach((a) => {
+    if (a.id !== 'ach-league') {
+      achievementMap.set(a.id, a);
+    }
+  });
 
   INITIAL_ACHIEVEMENTS.forEach((initAch) => {
     if (!achievementMap.has(initAch.id)) {
@@ -65,9 +62,6 @@ export function evaluateAchievements(
         break;
       case 'ach-polyglot':
         currentProgress = aiChats;
-        break;
-      case 'ach-league':
-        currentProgress = isTopThreeInLeague ? 1 : 0;
         break;
       case 'ach-perfection':
         currentProgress = perfectLessons;

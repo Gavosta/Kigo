@@ -225,7 +225,7 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
               <div className="min-w-0 flex-1">
                 <h1 className="text-lg font-bold text-white truncate">{stats.username}</h1>
                 <div className="flex items-center gap-2 text-xs text-slate-400 flex-wrap mt-0.5">
-                  <span className="text-emerald-400 font-semibold">Ligue {stats.league}</span>
+                  <span className="text-emerald-400 font-semibold tabular-nums">Niveau {stats.level}</span>
                   <span aria-hidden="true">·</span>
                   <span>
                     {currentLang.flag} {currentLang.name}

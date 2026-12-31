@@ -8,9 +8,6 @@ import {
   Check,
   X,
   Calendar,
-  Zap,
-  CloudCheck,
-  Cloud,
 } from 'lucide-react';
 import { UserStats, Language } from '../types';
 import { SUPPORTED_LANGUAGES } from '../data/learningData';
@@ -18,23 +15,13 @@ import { sounds } from '../utils/audio';
 
 interface HeaderBarProps {
   stats: UserStats;
-  activeTabLabel?: string;
-  isDriveConnected?: boolean;
-  hasPendingDriveSync?: boolean;
   onLanguageChange: (langId: Language['id']) => void;
   onOpenShop?: () => void;
-  onOpenLevelModal?: () => void;
-  onForceSync?: () => void;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
   stats,
-  activeTabLabel,
-  isDriveConnected = false,
-  hasPendingDriveSync = false,
   onLanguageChange,
-  onOpenLevelModal,
-  onForceSync,
 }) => {
   const [showLangMenu, setShowLangMenu] = useState(false);
   const [showStreakModal, setShowStreakModal] = useState(false);
@@ -52,23 +39,16 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   return (
     <header className="shrink-0 z-30 h-14 bg-slate-950 border-b border-slate-800/80 px-3 sm:px-6 flex items-center">
       <div className="w-full flex items-center justify-between gap-3">
-        {/* Zone 1: Brand mark on mobile, section title on desktop */}
-        <div className="flex items-center gap-2.5 shrink-0 min-w-0">
-          <div className="flex items-center gap-2.5 lg:hidden">
-            <img
-              src="/favicon-32x32.png"
-              alt="Logo Kigo"
-              className="h-8 w-8 rounded-xl object-cover shadow-md shadow-cyan-950/30"
-            />
-            <span className="font-extrabold tracking-tight text-white text-lg whitespace-nowrap">
-              Kigo
-            </span>
-          </div>
-          {activeTabLabel && (
-            <span className="hidden lg:inline font-display font-bold text-white text-base tracking-tight whitespace-nowrap truncate">
-              {activeTabLabel}
-            </span>
-          )}
+        {/* Zone 1: Brand mark on mobile */}
+        <div className="flex items-center gap-2.5 shrink-0 min-w-0 lg:hidden">
+          <img
+            src="/favicon-32x32.png"
+            alt="Logo Kigo"
+            className="h-8 w-8 rounded-xl object-cover shadow-md shadow-cyan-950/30"
+          />
+          <span className="font-extrabold tracking-tight text-white text-lg whitespace-nowrap">
+            Kigo
+          </span>
         </div>
 
         {/* Zone 2: Active Language Selector */}
@@ -128,62 +108,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           )}
         </div>
 
-        {/* Zone 3: Quick actions (desktop: Drive + XP + streak; mobile: streak) */}
+        {/* Zone 3: Quick actions (streak) */}
         <div className="flex items-center gap-2 shrink-0">
-          <div className="hidden lg:flex items-center gap-2">
-            {onForceSync && (
-              <button
-                type="button"
-                id="header-drive-sync-btn"
-                onClick={() => {
-                  sounds.playTap();
-                  onForceSync();
-                }}
-                title={
-                  isDriveConnected
-                    ? hasPendingDriveSync
-                      ? 'Synchroniser les modifications sur Google Drive'
-                      : 'Google Drive connecté'
-                    : 'Connecter Google Drive'
-                }
-                className={`min-h-[36px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition active:scale-95 cursor-pointer whitespace-nowrap ${
-                  isDriveConnected
-                    ? hasPendingDriveSync
-                      ? 'bg-amber-500/10 border-amber-500/35 text-amber-300 hover:bg-amber-500/20'
-                      : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
-                    : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
-                }`}
-              >
-                {isDriveConnected ? (
-                  <CloudCheck className="w-3.5 h-3.5 shrink-0" />
-                ) : (
-                  <Cloud className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span className="hidden xl:inline">
-                  {isDriveConnected
-                    ? hasPendingDriveSync
-                      ? 'À synchro'
-                      : 'Drive'
-                    : 'Drive'}
-                </span>
-              </button>
-            )}
-            {onOpenLevelModal && (
-              <button
-                type="button"
-                id="header-level-btn"
-                onClick={() => {
-                  sounds.playTap();
-                  onOpenLevelModal();
-                }}
-                className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-violet-300 flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap tabular-nums"
-              >
-                <Zap className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-                <span>Niv. {stats.level} · {stats.xp} XP</span>
-              </button>
-            )}
-          </div>
-
           <button
             id="streak-counter-pill"
             type="button"

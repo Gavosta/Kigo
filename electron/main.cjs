@@ -1,7 +1,12 @@
-const { app, BrowserWindow, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, shell, ipcMain, nativeImage } = require('electron');
 const path = require('path');
 const http = require('http');
 const fs = require('fs');
+
+const APP_ID = 'com.kigo.app';
+if (process.platform === 'win32') {
+  app.setAppUserModelId(APP_ID);
+}
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -11,6 +16,19 @@ if (!gotLock) {
 
 let mainWindow = null;
 let staticServer = null;
+
+function resolveAppIconPath() {
+  const candidates = [
+    process.resourcesPath ? path.join(process.resourcesPath, 'icon.ico') : null,
+    path.join(__dirname, '..', 'build', 'icon.ico'),
+    path.join(__dirname, '..', 'dist', 'icon.ico'),
+    path.join(__dirname, '..', 'public', 'icon.ico'),
+    path.join(__dirname, '..', 'dist', 'pwa-512x512.png'),
+    path.join(__dirname, '..', 'public', 'kigo-logo.png'),
+  ].filter(Boolean);
+
+  return candidates.find((p) => fs.existsSync(p)) || undefined;
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -54,7 +72,9 @@ function startLocalStaticServer(distDir) {
 }
 
 async function createWindow() {
-  const iconPath = path.join(__dirname, '..', 'build', 'icon.ico');
+  const iconPath = resolveAppIconPath();
+  const appIcon = iconPath ? nativeImage.createFromPath(iconPath) : undefined;
+  const validIcon = appIcon && !appIcon.isEmpty() ? appIcon : iconPath;
   const distDir = path.join(__dirname, '..', 'dist');
 
   mainWindow = new BrowserWindow({
@@ -64,7 +84,7 @@ async function createWindow() {
     minHeight: 640,
     title: 'Kigo - Apprentissage de Langues',
     backgroundColor: '#020617',
-    icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    icon: validIcon,
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
@@ -97,6 +117,7 @@ async function createWindow() {
             height: 680,
             autoHideMenuBar: true,
             backgroundColor: '#ffffff',
+            icon: validIcon,
             parent: mainWindow,
           },
         };

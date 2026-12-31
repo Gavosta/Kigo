@@ -3,7 +3,6 @@ import {
   VocabularyCard,
   DailyQuest,
   Achievement,
-  FriendLeaderboardUser,
   SupportedLanguageId,
   WeeklyChallengesState,
   LessonHistoryEntry,
@@ -13,7 +12,6 @@ import {
 import {
   INITIAL_DAILY_QUESTS,
   INITIAL_ACHIEVEMENTS,
-  INITIAL_LEADERBOARD,
   INITIAL_VOCABULARY_CARDS,
 } from '../data/learningData';
 import { calculateLevelInfo } from './levels';
@@ -50,7 +48,6 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   curriculumCategoryFilter: 'all',
   selectedUnitIdByLang: {},
   questsActiveTab: 'weekly',
-  leaderboardActiveTab: 'league',
   aiTutorScenarioId: 'cafe',
   aiTutorLevel: 'débutant',
   soundEffectsEnabled: true,
@@ -100,7 +97,6 @@ export interface FullUserSession {
   vocabularyCards: VocabularyCard[];
   quests: DailyQuest[];
   achievements: Achievement[];
-  leaderboard: FriendLeaderboardUser[];
   hasClaimedMysteryChest: boolean;
   weeklyChallenges: WeeklyChallengesState;
   lessonHistory: LessonHistoryEntry[];
@@ -122,7 +118,6 @@ export const createDefaultStats = (email = DEFAULT_USER_EMAIL, username = DEFAUL
   hearts: 5,
   maxHearts: 5,
   level: 0,
-  league: 'Bronze',
   selectedLanguage: 'es',
   weeklyXp: 0,
   username,
@@ -308,9 +303,16 @@ export function sanitizeLoadedAccount(parsed: any, activeEmail: string): FullUse
     setInAppVoiceSettings(parsed.voiceSettings);
   }
 
+  const rawTab = parsed?.preferences?.activeTab;
+  const validActiveTab =
+    rawTab === 'learn' || rawTab === 'ai_chat' || rawTab === 'quests' || rawTab === 'shop_profile'
+      ? rawTab
+      : 'learn';
+
   const sanitizedPrefs: UserPreferences = {
     ...DEFAULT_USER_PREFERENCES,
     ...(parsed?.preferences || {}),
+    activeTab: validActiveTab,
     selectedUnitIdByLang:
       parsed?.preferences?.selectedUnitIdByLang &&
       typeof parsed.preferences.selectedUnitIdByLang === 'object'
@@ -343,12 +345,8 @@ export function sanitizeLoadedAccount(parsed: any, activeEmail: string): FullUse
     quests: Array.isArray(parsed?.quests) && parsed.quests.length > 0 ? parsed.quests : INITIAL_DAILY_QUESTS,
     achievements:
       Array.isArray(parsed?.achievements) && parsed.achievements.length > 0
-        ? parsed.achievements
+        ? parsed.achievements.filter((a: Achievement) => a.id !== 'ach-league')
         : INITIAL_ACHIEVEMENTS,
-    leaderboard:
-      Array.isArray(parsed?.leaderboard) && parsed.leaderboard.length > 0
-        ? parsed.leaderboard
-        : INITIAL_LEADERBOARD,
     hasClaimedMysteryChest: Boolean(parsed?.hasClaimedMysteryChest),
     weeklyChallenges: syncWeeklyState(parsed?.weeklyChallenges),
     lessonHistory: loadedHistory,
@@ -371,7 +369,6 @@ export function loadUserProgress(targetEmail?: string): FullUserSession {
       vocabularyCards: INITIAL_VOCABULARY_CARDS,
       quests: INITIAL_DAILY_QUESTS,
       achievements: INITIAL_ACHIEVEMENTS,
-      leaderboard: INITIAL_LEADERBOARD,
       hasClaimedMysteryChest: false,
       weeklyChallenges: createInitialWeeklyState(),
       lessonHistory: [],
@@ -422,7 +419,6 @@ export function loadUserProgress(targetEmail?: string): FullUserSession {
       let vocab = INITIAL_VOCABULARY_CARDS;
       let quests = INITIAL_DAILY_QUESTS;
       let achs = INITIAL_ACHIEVEMENTS;
-      let board = INITIAL_LEADERBOARD;
       let chest = false;
       let weekly = createInitialWeeklyState();
       let history: LessonHistoryEntry[] = [];
@@ -434,8 +430,6 @@ export function loadUserProgress(targetEmail?: string): FullUserSession {
         if (q) quests = JSON.parse(q);
         const a = localStorage.getItem(`${STORAGE_KEY}_achievements`);
         if (a) achs = JSON.parse(a);
-        const l = localStorage.getItem(`${STORAGE_KEY}_leaderboard`);
-        if (l) board = JSON.parse(l);
         const c = localStorage.getItem(`${STORAGE_KEY}_chest`);
         if (c) chest = JSON.parse(c);
         const w = localStorage.getItem(`${STORAGE_KEY}_weekly_challenges`);
@@ -453,8 +447,7 @@ export function loadUserProgress(targetEmail?: string): FullUserSession {
         completedLessonIds: completedList,
         vocabularyCards: vocab,
         quests,
-        achievements: achs,
-        leaderboard: board,
+        achievements: achs.filter((a: Achievement) => a.id !== 'ach-league'),
         hasClaimedMysteryChest: chest,
         weeklyChallenges: weekly,
         lessonHistory: history,
@@ -473,7 +466,6 @@ export function loadUserProgress(targetEmail?: string): FullUserSession {
     vocabularyCards: INITIAL_VOCABULARY_CARDS,
     quests: INITIAL_DAILY_QUESTS,
     achievements: INITIAL_ACHIEVEMENTS,
-    leaderboard: INITIAL_LEADERBOARD,
     hasClaimedMysteryChest: false,
     weeklyChallenges: createInitialWeeklyState(),
     lessonHistory: [],

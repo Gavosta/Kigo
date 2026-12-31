@@ -15,6 +15,10 @@ files:
   - '!dist/server.cjs*'
   - '!node_modules/**/*'
 
+extraResources:
+  - from: build/icon.ico
+    to: icon.ico
+
 win:
   icon: build/icon.ico
   artifactName: Kigo-${version}-Windows-${arch}.${ext}
@@ -33,6 +37,9 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: Kigo
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
 
 portable:
   artifactName: Kigo-${version}-Portable.exe

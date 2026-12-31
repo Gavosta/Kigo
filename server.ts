@@ -434,7 +434,7 @@ app.get("/api/daily-tip", async (req, res) => {
       phrase: "Übung macht den Meister!",
       phonetic: "OO-bung makht dehn MYS-ter",
       meaning: "L'entraînement fait le maître !",
-      context: "Révise chaque jour pour débloquer les ligues supérieures.",
+      context: "Révise chaque jour pour maintenir ta série et progresser rapidement.",
     },
     Français: {
       phrase: "Petit à petit, l'oiseau fait son nid.",

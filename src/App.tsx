@@ -22,7 +22,6 @@ import {
   SupportedLanguageId,
   DailyQuest,
   Achievement,
-  FriendLeaderboardUser,
   ShopItem,
   VocabularyCard,
   WeeklyChallengesState,
@@ -33,7 +32,6 @@ import {
 import {
   INITIAL_DAILY_QUESTS,
   INITIAL_ACHIEVEMENTS,
-  INITIAL_LEADERBOARD,
   INITIAL_VOCABULARY_CARDS,
   UNITS_DATA,
 } from './data/learningData';
@@ -77,9 +75,6 @@ import { CloudCheck, Sparkles, X, Loader2 } from 'lucide-react';
 const AIConversationView = lazy(() =>
   import('./components/AIConversationView').then((m) => ({ default: m.AIConversationView }))
 );
-const LeaderboardView = lazy(() =>
-  import('./components/LeaderboardView').then((m) => ({ default: m.LeaderboardView }))
-);
 const QuestsView = lazy(() =>
   import('./components/QuestsView').then((m) => ({ default: m.QuestsView }))
 );
@@ -89,22 +84,11 @@ const ShopAndProfileView = lazy(() =>
 const LessonModal = lazy(() =>
   import('./components/LessonModal').then((m) => ({ default: m.LessonModal }))
 );
-const LevelProgressionModal = lazy(() =>
-  import('./components/LevelProgressionModal').then((m) => ({ default: m.LevelProgressionModal }))
-);
 const RecapLevelModal = lazy(() =>
   import('./components/RecapLevelModal').then((m) => ({ default: m.RecapLevelModal }))
 );
 
-const TAB_LABELS: Record<TabType, string> = {
-  learn: 'Parcours d’apprentissage',
-  ai_chat: 'Tuteur IA en direct',
-  leaderboard: 'Ligue & Amis',
-  quests: 'Défis & Succès',
-  shop_profile: 'Profil & Synchronisation',
-};
-
-const TAB_ORDER: TabType[] = ['learn', 'ai_chat', 'leaderboard', 'quests', 'shop_profile'];
+const TAB_ORDER: TabType[] = ['learn', 'ai_chat', 'quests', 'shop_profile'];
 
 const ViewFallback = () => (
   <div className="h-full min-h-[240px] w-full flex items-center justify-center p-8 text-slate-400">
@@ -114,7 +98,6 @@ const ViewFallback = () => (
 
 export default function App() {
   const [activeLesson, setActiveLesson] = useState<Lesson | null>(null);
-  const [showLevelModal, setShowLevelModal] = useState<boolean>(false);
   const [showAccountModal, setShowAccountModal] = useState<boolean>(false);
   const [authUser, setAuthUser] = useState<GoogleUser | null>(() => getCachedGoogleUser());
   const [needsDriveAuth, setNeedsDriveAuth] = useState<boolean>(() => !getGoogleDriveAccessToken());
@@ -153,7 +136,6 @@ export default function App() {
     initialSession.weeklyChallenges || createInitialWeeklyState(initialSession.lessonHistory || [])
   );
   const [achievements, setAchievements] = useState<Achievement[]>(initialSession.achievements);
-  const [leaderboard, setLeaderboard] = useState<FriendLeaderboardUser[]>(initialSession.leaderboard);
   const [hasClaimedMysteryChest, setHasClaimedMysteryChest] = useState<boolean>(initialSession.hasClaimedMysteryChest);
   const [lessonHistory, setLessonHistory] = useState<LessonHistoryEntry[]>(initialSession.lessonHistory || []);
   const [preferences, setPreferences] = useState<UserPreferences>(() => ({
@@ -164,9 +146,10 @@ export default function App() {
       ...(initialSession.preferences?.voicePreferencesByLang || {}),
     },
   }));
-  const [activeTab, setActiveTab] = useState<TabType>(
-    () => (initialSession.preferences?.activeTab as TabType) || 'learn'
-  );
+  const [activeTab, setActiveTab] = useState<TabType>(() => {
+    const saved = initialSession.preferences?.activeTab as TabType;
+    return TAB_ORDER.includes(saved) ? saved : 'learn';
+  });
   const [aiChatThreads, setAiChatThreads] = useState<Record<string, ConversationMessage[]>>(
     () => initialSession.aiChatThreads || loadAiChatThreads()
   );
@@ -234,9 +217,6 @@ export default function App() {
 
     statsRef.current = newStats;
     setStats(newStats);
-    setLeaderboard((lPrev) =>
-      lPrev.map((u) => (u.isCurrentUser ? { ...u, xp: u.xp + rewardXp } : u))
-    );
     applyXpGainToQuestsAndWeekly(rewardXp);
     setActiveRecapLevel(null);
     setHasPendingDriveSync(true);
@@ -247,7 +227,6 @@ export default function App() {
       vocabularyCards,
       quests,
       achievements,
-      leaderboard,
       hasClaimedMysteryChest,
       weeklyChallenges: weeklyState,
       lessonHistory,
@@ -280,7 +259,6 @@ export default function App() {
     vocabularyCards,
     quests,
     achievements,
-    leaderboard,
     hasClaimedMysteryChest,
     weeklyChallenges: weeklyState,
     lessonHistory,
@@ -411,7 +389,7 @@ export default function App() {
     [setHasPendingDriveSync]
   );
 
-  // Desktop keyboard shortcuts: Ctrl+1..5 (tabs), Ctrl+B (sidebar), Ctrl+S (Google Drive sync)
+  // Desktop keyboard shortcuts: Ctrl+1..4 (tabs), Ctrl+S (Google Drive sync)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -430,20 +408,15 @@ export default function App() {
       }
       if (isEditable) return;
 
-      if (e.key.toLowerCase() === 'b') {
-        e.preventDefault();
-        updatePreferences({ sidebarCollapsed: !preferences.sidebarCollapsed }, false);
-        return;
-      }
       const num = Number(e.key);
-      if (num >= 1 && num <= 5 && TAB_ORDER[num - 1]) {
+      if (num >= 1 && num <= 4 && TAB_ORDER[num - 1]) {
         e.preventDefault();
         handleTabChange(TAB_ORDER[num - 1]);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleForceSync, handleTabChange, preferences.sidebarCollapsed, updatePreferences]);
+  }, [handleForceSync, handleTabChange]);
 
   // Debounced automatic local cache saving across all metrics & preferences
   useEffect(() => {
@@ -454,7 +427,6 @@ export default function App() {
         vocabularyCards,
         quests,
         achievements,
-        leaderboard,
         hasClaimedMysteryChest,
         weeklyChallenges: weeklyState,
         lessonHistory,
@@ -474,7 +446,6 @@ export default function App() {
     vocabularyCards,
     quests,
     achievements,
-    leaderboard,
     hasClaimedMysteryChest,
     weeklyState,
     lessonHistory,
@@ -490,7 +461,6 @@ export default function App() {
       completedLessonIds,
       vocabularyCards,
       lessonHistory,
-      leaderboard,
     };
 
     const { updatedAchievements, newlyUnlocked } = evaluateAchievements(achievements, evalContext);
@@ -529,7 +499,6 @@ export default function App() {
     stats.xp,
     stats.unlockedUnitIds,
     stats.perfectLessonsCount,
-    leaderboard,
     vocabularyCards,
     completedLessonIds.length,
     lessonHistory.length,
@@ -553,9 +522,6 @@ export default function App() {
 
     statsRef.current = nextStats;
     setStats(nextStats);
-    setLeaderboard((lPrev) =>
-      lPrev.map((u) => (u.isCurrentUser ? { ...u, xp: u.xp + amount } : u))
-    );
     setHasPendingDriveSync(true);
     applyXpGainToQuestsAndWeekly(amount);
 
@@ -909,45 +875,6 @@ export default function App() {
     triggerAutoSaveToast('Coffre quotidien ouvert (+15 XP)');
   };
 
-  // Add friend (by username or ID) with automatic persistence
-  const handleAddFriend = (nameOrId: string) => {
-    sounds.playTap();
-    setLeaderboard((prev) => {
-      const match = prev.find(
-        (u) => u.id === nameOrId || u.name.toLowerCase() === nameOrId.toLowerCase()
-      );
-      if (match) {
-        return prev.map((u) => (u.id === match.id ? { ...u, isFriend: true } : u));
-      }
-
-      const initialChar = nameOrId.trim().slice(0, 2).toUpperCase() || 'AM';
-      const newFriend: FriendLeaderboardUser = {
-        id: `friend-${Date.now()}`,
-        name: nameOrId.trim(),
-        avatar: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="%23f59e0b"/><text x="50%" y="54%" font-family="system-ui, sans-serif" font-weight="bold" font-size="24" fill="%23ffffff" dominant-baseline="middle" text-anchor="middle">${encodeURIComponent(initialChar)}</text></svg>`,
-        xp: Math.floor(Math.random() * 80) + 30,
-        streak: Math.floor(Math.random() * 4) + 1,
-        isFriend: true,
-        isCurrentUser: false,
-        cheersReceived: 0,
-      };
-      return [newFriend, ...prev];
-    });
-
-    triggerAutoSaveToast(`Ami "${nameOrId}" ajouté à votre cercle !`);
-  };
-
-  const handleSendCheer = (userId: string) => {
-    sounds.playTap();
-    setLeaderboard((prev) =>
-      prev.map((u) =>
-        u.id === userId
-          ? { ...u, cheersReceived: (u.cheersReceived || 0) + 1 }
-          : u
-      )
-    );
-  };
-
   const handleBuyItem = (item: ShopItem) => {
     setStats((prev) => {
       let newHearts = prev.hearts;
@@ -975,10 +902,6 @@ export default function App() {
     const defaultStats = createDefaultStats(stats.email || DEFAULT_USER_EMAIL, stats.username || DEFAULT_USERNAME);
     defaultStats.selectedLanguage = stats.selectedLanguage || 'es';
 
-    const cleanLeaderboard = INITIAL_LEADERBOARD.map((u) =>
-      u.isCurrentUser ? { ...u, xp: 0, streak: 0 } : u
-    );
-
     const freshWeekly = createInitialWeeklyState();
     const freshPrefs = analyzeUserLessonPreferences([], defaultStats, INITIAL_VOCABULARY_CARDS);
     const freshQuests = generateDailyQuests(freshPrefs);
@@ -989,7 +912,6 @@ export default function App() {
     setQuests(freshQuests);
     setWeeklyState(freshWeekly);
     setAchievements(INITIAL_ACHIEVEMENTS);
-    setLeaderboard(cleanLeaderboard);
     setHasClaimedMysteryChest(false);
     setLessonHistory([]);
     setAiChatThreads({});
@@ -1001,7 +923,6 @@ export default function App() {
       vocabularyCards: INITIAL_VOCABULARY_CARDS,
       quests: freshQuests,
       achievements: INITIAL_ACHIEVEMENTS,
-      leaderboard: cleanLeaderboard,
       hasClaimedMysteryChest: false,
       weeklyChallenges: freshWeekly,
       lessonHistory: [],
@@ -1041,7 +962,6 @@ export default function App() {
       session.weeklyChallenges || createInitialWeeklyState(session.lessonHistory || [])
     );
     setAchievements(session.achievements);
-    setLeaderboard(session.leaderboard);
     setHasClaimedMysteryChest(session.hasClaimedMysteryChest);
     setLessonHistory(session.lessonHistory || []);
 
@@ -1051,8 +971,10 @@ export default function App() {
         ...session.preferences,
       };
       setPreferences(mergedPrefs);
-      if (mergedPrefs.activeTab) {
+      if (mergedPrefs.activeTab && TAB_ORDER.includes(mergedPrefs.activeTab)) {
         setActiveTab(mergedPrefs.activeTab);
+      } else {
+        setActiveTab('learn');
       }
       setSoundEffectsEnabled(mergedPrefs.soundEffectsEnabled);
       if (mergedPrefs.voicePreferencesByLang) {
@@ -1163,14 +1085,10 @@ export default function App() {
 
   return (
     <div className="h-[100dvh] w-full overflow-hidden bg-slate-950 text-slate-100 flex selection:bg-emerald-500 selection:text-white">
-      {/* Desktop Collapsible Sidebar (hidden on mobile) */}
+      {/* Desktop Sidebar (hidden on mobile) */}
       <DesktopSidebar
         activeTab={activeTab}
         onTabChange={handleTabChange}
-        collapsed={preferences.sidebarCollapsed}
-        onToggleCollapse={() =>
-          updatePreferences({ sidebarCollapsed: !preferences.sidebarCollapsed }, false)
-        }
         hasUnclaimedQuests={hasUnclaimedQuests}
         stats={stats}
         isDriveConnected={isDriveConnected}
@@ -1186,13 +1104,8 @@ export default function App() {
         {/* Top Header Bar */}
         <HeaderBar
           stats={stats}
-          activeTabLabel={TAB_LABELS[activeTab]}
-          isDriveConnected={isDriveConnected}
-          hasPendingDriveSync={hasPendingDriveSync}
           onLanguageChange={handleLanguageChange}
           onOpenShop={() => handleTabChange('shop_profile')}
-          onOpenLevelModal={() => setShowLevelModal(true)}
-          onForceSync={handleForceSync}
         />
 
         {/* Reconnection Welcome Banner */}
@@ -1270,21 +1183,6 @@ export default function App() {
               </div>
             )}
 
-            {activeTab === 'leaderboard' && (
-              <div className="w-full py-4 px-3 sm:px-5 lg:px-6 pb-8">
-                <LeaderboardView
-                  stats={stats}
-                  leaderboard={leaderboard}
-                  onAddFriend={handleAddFriend}
-                  onSendCheer={handleSendCheer}
-                  initialTab={preferences.leaderboardActiveTab}
-                  onSubTabChange={(leaderboardActiveTab) =>
-                    updatePreferences({ leaderboardActiveTab })
-                  }
-                />
-              </div>
-            )}
-
             {activeTab === 'quests' && (
               <div className="w-full py-4 px-3 sm:px-5 lg:px-6 pb-8">
                 <QuestsView
@@ -1358,16 +1256,6 @@ export default function App() {
             onLoseHeart={handleLoseHeart}
             onRefillHearts={handleRefillHearts}
             onClose={() => setActiveLesson(null)}
-          />
-        )}
-
-        {showLevelModal && (
-          <LevelProgressionModal
-            xp={stats.xp}
-            recapCompletedLevels={stats.recapCompletedLevels || []}
-            onStartRecap={(lvl) => setActiveRecapLevel(lvl)}
-            onClose={() => setShowLevelModal(false)}
-            onResetProgress={handleResetProgress}
           />
         )}
 

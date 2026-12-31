@@ -1,8 +1,8 @@
 import React from 'react';
-import { BookOpen, Bot, Trophy, Target, User } from 'lucide-react';
+import { BookOpen, Bot, Target, User } from 'lucide-react';
 import { sounds } from '../utils/audio';
 
-export type TabType = 'learn' | 'ai_chat' | 'leaderboard' | 'quests' | 'shop_profile';
+export type TabType = 'learn' | 'ai_chat' | 'quests' | 'shop_profile';
 
 interface BottomNavBarProps {
   activeTab: TabType;
@@ -18,14 +18,13 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   const tabs: { id: TabType; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'learn', label: 'Apprendre', icon: BookOpen },
     { id: 'ai_chat', label: 'Tuteur', icon: Bot },
-    { id: 'leaderboard', label: 'Ligue', icon: Trophy },
     { id: 'quests', label: 'Défis', icon: Target },
     { id: 'shop_profile', label: 'Profil', icon: User },
   ];
 
   return (
     <nav className="lg:hidden shrink-0 z-30 bg-slate-950/95 backdrop-blur-md border-t border-slate-800/90 pb-safe">
-      <div className="max-w-2xl mx-auto px-2 py-1 grid grid-cols-5 items-center">
+      <div className="max-w-2xl mx-auto px-2 py-1 grid grid-cols-4 items-center">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;

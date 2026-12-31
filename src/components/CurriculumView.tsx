@@ -25,6 +25,8 @@ import { UnitUnlockModal } from './UnitUnlockModal';
 import { LevelProgressionModal } from './LevelProgressionModal';
 import { VocabularyVaultModal } from './VocabularyVaultModal';
 import { QuickVocabQuizModal } from './QuickVocabQuizModal';
+import sophiaAvatar from '../assets/images/avatar_mentor_sophia_1790607434283.jpg';
+import marcusAvatar from '../assets/images/avatar_mentor_marcus_1790607445462.jpg';
 
 interface CurriculumViewProps {
   stats: UserStats;
@@ -173,12 +175,8 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
           <section className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
             <div className="flex items-start justify-between flex-wrap gap-3">
               <div className="space-y-1">
-                <div className="flex items-center gap-2 text-xs text-slate-400">
-                  <span className="font-semibold text-indigo-400">Cadre CECRL</span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    {currentLang.flag} {currentLang.name} ({currentLang.nativeName})
-                  </span>
+                <div className="flex items-center gap-2 text-xs text-indigo-400 font-semibold">
+                  <span>{currentLang.name}</span>
                 </div>
                 <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
                   Parcours d'apprentissage
@@ -664,7 +662,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <img
-                    src="/src/assets/images/avatar_mentor_sophia_1790607434283.jpg"
+                    src={sophiaAvatar}
                     alt="Sophia Mentor"
                     referrerPolicy="no-referrer"
                     className="w-10 h-10 rounded-xl object-cover border border-slate-700 shrink-0"
@@ -691,7 +689,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <img
-                    src="/src/assets/images/avatar_mentor_marcus_1790607445462.jpg"
+                    src={marcusAvatar}
                     alt="Marcus Coach"
                     referrerPolicy="no-referrer"
                     className="w-10 h-10 rounded-xl object-cover border border-slate-700 shrink-0"

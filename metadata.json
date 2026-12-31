@@ -1,6 +1,6 @@
 {
   "name": "Kigo - Apprentissage de Langues Gamifié",
-  "description": "Application mobile d'apprentissage interactif des langues avec gamification, ligues entre amis et conversation en temps réel avec IA.",
+  "description": "Application mobile d'apprentissage interactif des langues avec gamification et conversation en temps réel avec IA.",
   "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

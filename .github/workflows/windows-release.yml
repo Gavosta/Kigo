@@ -53,6 +53,17 @@ jobs:
       - name: Install web dependencies
         run: npm install --no-audit --no-fund
 
+      - name: Ensure Windows icon (build/icon.ico)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "build/icon.ico")) {
+            Write-Host "build/icon.ico manquant — génération automatique depuis public/kigo-logo.png"
+            New-Item -ItemType Directory -Force -Path "build" | Out-Null
+            python -m pip install --quiet pillow
+            python -c "from PIL import Image; img = Image.open('public/kigo-logo.png').convert('RGBA'); img.save('build/icon.ico', format='ICO', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
+          }
+          Copy-Item -Force "build/icon.ico" "public/icon.ico"
+
       - name: Build web application
         env:
           VITE_APP_VERSION: ${{ env.KIGO_VERSION }}
