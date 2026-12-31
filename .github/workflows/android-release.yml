@@ -647,7 +647,8 @@ jobs:
           if ($semver -notmatch '^\d+\.\d+\.\d+') {
             $semver = "1.0.${{ github.run_number }}"
           }
-          npx electron-builder --win --x64 --config electron-builder.yml --publish never -c.extraMetadata.version="$semver"
+          npm version "$semver" --no-git-tag-version --allow-same-version
+          npx electron-builder --win --x64 --config electron-builder.yml --publish never
 
       - name: Upload Windows EXE artifacts
         uses: actions/upload-artifact@v4

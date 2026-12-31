@@ -69,7 +69,8 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
-          npx electron-builder --win --x64 --config electron-builder.yml --publish never -c.extraMetadata.version="$env:APP_SEMVER"
+          npm version "$env:APP_SEMVER" --no-git-tag-version --allow-same-version
+          npx electron-builder --win --x64 --config electron-builder.yml --publish never
 
       - name: Publish Windows Release Assets
         uses: softprops/action-gh-release@v3
