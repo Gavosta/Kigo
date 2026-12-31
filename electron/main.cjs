@@ -1,6 +1,7 @@
 const { app, BrowserWindow, shell, ipcMain, nativeImage } = require('electron');
 const path = require('path');
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 
 const APP_ID = 'com.kigo.app';
@@ -165,6 +166,174 @@ ipcMain.on('kigo-window-toggle-maximize', () => {
 
 ipcMain.on('kigo-window-close', () => {
   mainWindow?.close();
+});
+
+const ALLOWED_UPDATE_HOSTS = [
+  'github.com',
+  'api.github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com',
+];
+
+function isAllowedUpdateUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return ALLOWED_UPDATE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+  } catch {
+    return false;
+  }
+}
+
+function downloadFileWithRedirects(url, destPath, onProgress, redirectsLeft = 5) {
+  return new Promise((resolve, reject) => {
+    if (!isAllowedUpdateUrl(url)) {
+      return reject(new Error('URL de mise à jour non autorisée.'));
+    }
+
+    const req = https.get(
+      url,
+      {
+        headers: {
+          'User-Agent': 'Kigo-Desktop-Updater',
+          Accept: 'application/octet-stream, */*',
+        },
+      },
+      (res) => {
+        const status = res.statusCode || 0;
+        if (status >= 300 && status < 400 && res.headers.location) {
+          res.resume();
+          if (redirectsLeft <= 0) {
+            return reject(new Error('Trop de redirections lors du téléchargement.'));
+          }
+          const nextUrl = new URL(res.headers.location, url).toString();
+          downloadFileWithRedirects(nextUrl, destPath, onProgress, redirectsLeft - 1)
+            .then(resolve)
+            .catch(reject);
+          return;
+        }
+
+        if (status !== 200) {
+          res.resume();
+          return reject(new Error(`Erreur de téléchargement (HTTP ${status}).`));
+        }
+
+        const totalBytes = Number(res.headers['content-length'] || 0);
+        let receivedBytes = 0;
+        const fileStream = fs.createWriteStream(destPath);
+
+        res.on('data', (chunk) => {
+          receivedBytes += chunk.length;
+          if (totalBytes > 0) {
+            const pct = Math.min(95, Math.max(5, Math.round((receivedBytes / totalBytes) * 95)));
+            onProgress(pct, `Téléchargement en cours (${pct}%)…`);
+          }
+        });
+
+        res.on('error', (err) => {
+          fileStream.destroy();
+          fs.unlink(destPath, () => {});
+          reject(err);
+        });
+
+        fileStream.on('error', (err) => {
+          res.destroy();
+          fs.unlink(destPath, () => {});
+          reject(err);
+        });
+
+        fileStream.on('finish', () => {
+          fileStream.close(() => resolve(receivedBytes));
+        });
+
+        res.pipe(fileStream);
+      }
+    );
+
+    req.setTimeout(60000, () => {
+      req.destroy(new Error('Délai de téléchargement dépassé.'));
+    });
+
+    req.on('error', (err) => {
+      fs.unlink(destPath, () => {});
+      reject(err);
+    });
+  });
+}
+
+let isUpdating = false;
+
+ipcMain.handle('kigo-app-update-install', async (event, payload) => {
+  if (process.platform !== 'win32') {
+    return { ok: false, message: 'Mise à jour automatique réservée à Windows.' };
+  }
+  if (isUpdating) {
+    return { ok: false, message: 'Une mise à jour est déjà en cours.' };
+  }
+
+  const downloadUrl = String(payload?.url || '').trim();
+  if (!isAllowedUpdateUrl(downloadUrl)) {
+    return { ok: false, message: 'Lien de téléchargement Windows invalide ou non sécurisé.' };
+  }
+
+  const rawName = path.basename(String(payload?.fileName || '').trim());
+  const safeName = rawName.toLowerCase().endsWith('.exe')
+    ? rawName.replace(/[^a-zA-Z0-9._-]/g, '_')
+    : `Kigo-update-${Date.now()}.exe`;
+
+  const updateDir = path.join(app.getPath('temp'), 'kigo-updates');
+  const destPath = path.join(updateDir, safeName);
+
+  const sendProgress = (progress, status, message) => {
+    try {
+      if (!event.sender.isDestroyed()) {
+        event.sender.send('kigo-app-update-progress', { progress, status, message });
+      }
+    } catch {
+      // ignore if window already closed
+    }
+  };
+
+  isUpdating = true;
+  try {
+    fs.mkdirSync(updateDir, { recursive: true });
+    if (fs.existsSync(destPath)) {
+      fs.unlinkSync(destPath);
+    }
+
+    sendProgress(5, 'downloading', 'Connexion au serveur de mise à jour…');
+    const size = await downloadFileWithRedirects(downloadUrl, destPath, (pct, msg) => {
+      sendProgress(pct, 'downloading', msg);
+    });
+
+    if (size < 100 * 1024) {
+      fs.unlink(destPath, () => {});
+      throw new Error("Le fichier téléchargé est incomplet.");
+    }
+
+    sendProgress(98, 'installing', "Lancement de l'installateur Windows…");
+    const openError = await shell.openPath(destPath);
+    if (openError) {
+      throw new Error(`Impossible de lancer l'installateur : ${openError}`);
+    }
+
+    sendProgress(100, 'completed', "Installateur lancé — fermeture de Kigo pour appliquer la mise à jour…");
+    setTimeout(() => {
+      app.quit();
+    }, 1200);
+
+    return {
+      ok: true,
+      message: "Installateur Windows lancé. Kigo va se fermer pour terminer la mise à jour.",
+    };
+  } catch (err) {
+    const message = err?.message || "Impossible d'installer la mise à jour Windows.";
+    sendProgress(0, 'error', message);
+    return { ok: false, message };
+  } finally {
+    isUpdating = false;
+  }
 });
 
 app.on('second-instance', () => {

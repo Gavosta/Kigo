@@ -16,6 +16,7 @@ import {
   ArrowDownCircle,
   CheckCircle2,
   Smartphone,
+  Monitor,
   Volume2,
   DownloadCloud,
   LogOut,
@@ -32,6 +33,7 @@ import {
   AppUpdateInfo,
   UpdateProgressEvent,
   CURRENT_APP_VERSION,
+  isElectronDesktop,
 } from '../utils/appUpdate';
 import type { GoogleUser } from '../utils/googleAuth';
 import { GoogleSignInButton } from './GoogleSignInButton';
@@ -96,6 +98,10 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
     configured: false,
     apkUrl: null,
     apkName: null,
+    winExeUrl: null,
+    winExeName: null,
+    winPortableUrl: null,
+    winPortableName: null,
     releaseUrl: null,
     releaseNotes: '',
     publishedAt: null,
@@ -104,6 +110,8 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
   const [installingUpdate, setInstallingUpdate] = useState<boolean>(false);
   const [updateProgress, setUpdateProgress] = useState<UpdateProgressEvent | null>(null);
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+  const [updateIsError, setUpdateIsError] = useState<boolean>(false);
+  const isWindowsDesktop = isElectronDesktop();
 
   const currentLang =
     SUPPORTED_LANGUAGES.find((l) => l.id === stats.selectedLanguage) || SUPPORTED_LANGUAGES[0];
@@ -131,14 +139,18 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
     sounds.playTap();
     setInstallingUpdate(true);
     setUpdateMessage(null);
+    setUpdateIsError(false);
     setUpdateProgress({ progress: 5, status: 'downloading', message: 'Préparation de la mise à jour…' });
     try {
       const res = await installAppUpdateInApp(updateInfo, (evt) => {
         setUpdateProgress(evt);
       });
       setUpdateMessage(res.message);
+      setUpdateIsError(!res.ok);
       if (res.ok) {
         sounds.playVictory();
+      } else {
+        sounds.playIncorrect();
       }
     } finally {
       setInstallingUpdate(false);
@@ -365,7 +377,11 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
                       : 'bg-emerald-500/15 text-emerald-400'
                   }`}
                 >
-                  <Smartphone className="w-5 h-5" />
+                  {isWindowsDesktop ? (
+                    <Monitor className="w-5 h-5" />
+                  ) : (
+                    <Smartphone className="w-5 h-5" />
+                  )}
                 </div>
                 <div>
                   <h2 className="text-sm font-bold text-white">Mise à jour de l'application</h2>
@@ -418,7 +434,9 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
                 )}
 
                 {updateMessage && (
-                  <p className="text-xs text-emerald-300 font-semibold">{updateMessage}</p>
+                  <p className={`text-xs font-semibold ${updateIsError ? 'text-rose-400' : 'text-emerald-300'}`}>
+                    {updateMessage}
+                  </p>
                 )}
 
                 <button

@@ -140,6 +140,19 @@ app.get("/api/app-update", async (req, res) => {
     const assets = Array.isArray(release.assets) ? release.assets : [];
     const apkAsset =
       assets.find((a: any) => typeof a?.name === "string" && a.name.toLowerCase().endsWith(".apk")) || null;
+    const exeAssets = assets.filter(
+      (a: any) => typeof a?.name === "string" && a.name.toLowerCase().endsWith(".exe")
+    );
+    const winPortableAsset =
+      exeAssets.find((a: any) => a.name.toLowerCase().includes("portable")) || null;
+    const winExeAsset =
+      exeAssets.find(
+        (a: any) =>
+          a.name.toLowerCase().includes("windows") && !a.name.toLowerCase().includes("portable")
+      ) ||
+      exeAssets.find((a: any) => !a.name.toLowerCase().includes("portable")) ||
+      exeAssets[0] ||
+      null;
     const payload = {
       configured: true,
       repository: repo,
@@ -151,6 +164,11 @@ app.get("/api/app-update", async (req, res) => {
       apkUrl: apkAsset?.browser_download_url || null,
       apkName: apkAsset?.name || null,
       apkSizeBytes: apkAsset?.size || null,
+      winExeUrl: winExeAsset?.browser_download_url || null,
+      winExeName: winExeAsset?.name || null,
+      winExeSizeBytes: winExeAsset?.size || null,
+      winPortableUrl: winPortableAsset?.browser_download_url || null,
+      winPortableName: winPortableAsset?.name || null,
     };
 
     updateCache.set(repo, { expiresAt: Date.now() + 60_000, payload });

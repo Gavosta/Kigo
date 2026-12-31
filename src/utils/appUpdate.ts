@@ -27,10 +27,57 @@ export interface AppUpdateInfo {
   configured: boolean;
   apkUrl: string | null;
   apkName: string | null;
+  winExeUrl: string | null;
+  winExeName: string | null;
+  winPortableUrl: string | null;
+  winPortableName: string | null;
   releaseUrl: string | null;
   releaseNotes: string;
   publishedAt: string | null;
   error?: string;
+}
+
+interface KigoDesktopBridge {
+  isElectron?: boolean;
+  platform?: string;
+  installUpdate?: (options: {
+    url: string;
+    fileName?: string;
+    version?: string;
+  }) => Promise<{ ok: boolean; message: string }>;
+  onUpdateProgress?: (cb: (event: UpdateProgressEvent) => void) => () => void;
+}
+
+export function isElectronDesktop(): boolean {
+  if (typeof window === 'undefined') return false;
+  const bridge = (window as unknown as { kigoDesktop?: KigoDesktopBridge }).kigoDesktop;
+  if (bridge?.isElectron) return true;
+  return typeof navigator !== 'undefined' && /electron/i.test(navigator.userAgent || '');
+}
+
+function getDesktopBridge(): KigoDesktopBridge | null {
+  if (typeof window === 'undefined') return null;
+  return (window as unknown as { kigoDesktop?: KigoDesktopBridge }).kigoDesktop || null;
+}
+
+function pickWindowsExeAssets(assets: any[]): {
+  winExeAsset: any | null;
+  winPortableAsset: any | null;
+} {
+  const exeAssets = assets.filter(
+    (a: any) => typeof a?.name === 'string' && a.name.toLowerCase().endsWith('.exe')
+  );
+  const winPortableAsset =
+    exeAssets.find((a: any) => a.name.toLowerCase().includes('portable')) || null;
+  const winExeAsset =
+    exeAssets.find(
+      (a: any) =>
+        a.name.toLowerCase().includes('windows') && !a.name.toLowerCase().includes('portable')
+    ) ||
+    exeAssets.find((a: any) => !a.name.toLowerCase().includes('portable')) ||
+    exeAssets[0] ||
+    null;
+  return { winExeAsset, winPortableAsset };
 }
 
 function parseVersionParts(version: string): number[] {
@@ -62,6 +109,10 @@ export async function checkForAppUpdate(forceRefresh = false): Promise<AppUpdate
     configured: Boolean(GITHUB_REPOSITORY),
     apkUrl: null,
     apkName: null,
+    winExeUrl: null,
+    winExeName: null,
+    winPortableUrl: null,
+    winPortableName: null,
     releaseUrl: null,
     releaseNotes: '',
     publishedAt: null,
@@ -85,6 +136,10 @@ export async function checkForAppUpdate(forceRefresh = false): Promise<AppUpdate
           configured: true,
           apkUrl: data.apkUrl || null,
           apkName: data.apkName || null,
+          winExeUrl: data.winExeUrl || null,
+          winExeName: data.winExeName || null,
+          winPortableUrl: data.winPortableUrl || null,
+          winPortableName: data.winPortableName || null,
           releaseUrl: data.htmlUrl || null,
           releaseNotes: data.releaseNotes || '',
           publishedAt: data.publishedAt || null,
@@ -114,6 +169,7 @@ export async function checkForAppUpdate(forceRefresh = false): Promise<AppUpdate
     const assets = Array.isArray(release.assets) ? release.assets : [];
     const apkAsset =
       assets.find((a: any) => typeof a?.name === 'string' && a.name.toLowerCase().endsWith('.apk')) || null;
+    const { winExeAsset, winPortableAsset } = pickWindowsExeAssets(assets);
 
     return {
       currentVersion: CURRENT_APP_VERSION,
@@ -122,6 +178,10 @@ export async function checkForAppUpdate(forceRefresh = false): Promise<AppUpdate
       configured: true,
       apkUrl: apkAsset?.browser_download_url || null,
       apkName: apkAsset?.name || null,
+      winExeUrl: winExeAsset?.browser_download_url || null,
+      winExeName: winExeAsset?.name || null,
+      winPortableUrl: winPortableAsset?.browser_download_url || null,
+      winPortableName: winPortableAsset?.name || null,
       releaseUrl: release.html_url || null,
       releaseNotes: release.body || '',
       publishedAt: release.published_at || null,
@@ -150,6 +210,66 @@ export async function installAppUpdateInApp(
       return false;
     }
   })();
+
+  if (isElectronDesktop()) {
+    const downloadUrl = info.winExeUrl || info.winPortableUrl;
+    const fileName = info.winExeName || info.winPortableName || undefined;
+    const bridge = getDesktopBridge();
+
+    if (downloadUrl && bridge?.installUpdate) {
+      let unsubscribe: (() => void) | undefined;
+      try {
+        if (bridge.onUpdateProgress) {
+          unsubscribe = bridge.onUpdateProgress((evt) => onProgress?.(evt));
+        }
+        onProgress?.({
+          progress: 5,
+          status: 'downloading',
+          message: 'Téléchargement de la mise à jour Windows…',
+        });
+        const result = await bridge.installUpdate({
+          url: downloadUrl,
+          fileName,
+          version: info.latestVersion || undefined,
+        });
+        return result;
+      } catch (err: any) {
+        const msg = err?.message || "Impossible de lancer la mise à jour Windows.";
+        onProgress?.({ progress: 0, status: 'error', message: msg });
+        return { ok: false, message: msg };
+      } finally {
+        unsubscribe?.();
+      }
+    }
+
+    // Fallback for older installed Windows builds without the IPC updater bridge:
+    // open the .exe URL (Electron delegates non-OAuth HTTPS links to the default Windows browser).
+    const fallbackUrl = downloadUrl || info.releaseUrl;
+    if (fallbackUrl && typeof window !== 'undefined') {
+      onProgress?.({
+        progress: 100,
+        status: 'completed',
+        message: 'Téléchargement ouvert dans votre navigateur.',
+      });
+      window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
+      return {
+        ok: true,
+        message: downloadUrl
+          ? "Téléchargement de l'installateur Windows lancé dans votre navigateur. Exécutez-le après avoir fermé Kigo."
+          : 'Page de téléchargement ouverte dans votre navigateur.',
+      };
+    }
+
+    onProgress?.({
+      progress: 0,
+      status: 'error',
+      message: 'Installateur Windows introuvable pour cette version.',
+    });
+    return {
+      ok: false,
+      message: "Aucun fichier Windows (.exe) n'est encore publié pour cette version.",
+    };
+  }
 
   if (isNative && info.apkUrl) {
     let listenerHandle: { remove: () => Promise<void> } | null = null;
