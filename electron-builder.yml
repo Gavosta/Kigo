@@ -6,11 +6,14 @@ directories:
   output: release-windows
   buildResources: build
 
+npmRebuild: false
+
 files:
   - dist/**/*
   - electron/**/*
   - package.json
   - '!dist/server.cjs*'
+  - '!node_modules/**/*'
 
 win:
   icon: build/icon.ico

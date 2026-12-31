@@ -2,6 +2,9 @@
   "name": "kigo",
   "private": true,
   "version": "1.0.0",
+  "description": "Kigo - Application d'apprentissage interactif des langues avec gamification, tuteur IA et synchronisation Google Drive.",
+  "author": "Kigo",
+  "main": "electron/main.cjs",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",

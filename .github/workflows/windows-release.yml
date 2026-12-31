@@ -1,10 +1,13 @@
 name: Build and publish Windows App (.exe)
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
+    inputs:
+      target_tag:
+        description: 'Tag de release existant (laisser vide pour attacher à la dernière release)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -12,11 +15,35 @@ permissions:
 jobs:
   windows-release:
     runs-on: windows-latest
-    env:
-      KIGO_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+
+      - name: Resolve release version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.target_tag }}
+        run: |
+          $tag = "$env:INPUT_TAG".Trim()
+          if (-not $tag) {
+            try {
+              $latest = Invoke-RestMethod -Uri "https://api.github.com/repos/${{ github.repository }}/releases/latest" -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json" }
+              $tag = "$($latest.tag_name)".Trim()
+            } catch {
+              $tag = ""
+            }
+          }
+          if (-not $tag) {
+            $tag = "v1.0.${{ github.run_number }}"
+          }
+          $semver = $tag -replace '^v', ''
+          if ($semver -notmatch '^\d+\.\d+\.\d+') {
+            $semver = "1.0.${{ github.run_number }}"
+          }
+          "KIGO_VERSION=$tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "APP_SEMVER=$semver" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Target release tag: $tag (semver: $semver)"
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -38,14 +65,17 @@ jobs:
         run: npm install --no-save electron@^35.0.0 electron-builder@^26.0.0
 
       - name: Build Windows installer & portable .exe
-        run: npx electron-builder --win --x64 --config electron-builder.yml --publish never
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npx electron-builder --win --x64 --config electron-builder.yml --publish never -c.extraMetadata.version="$env:APP_SEMVER"
 
       - name: Publish Windows Release Assets
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.KIGO_VERSION }}
           name: Kigo ${{ env.KIGO_VERSION }}
-          target_commitish: ${{ github.sha }}
           make_latest: true
           generate_release_notes: true
           files: |

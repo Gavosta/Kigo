@@ -299,8 +299,11 @@ async function signInWebGoogle(): Promise<{ user: GoogleUser; accessToken: strin
       );
     }
     if (code === 'auth/unauthorized-domain') {
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
       throw new Error(
-        "Ce domaine n'est pas autorisé pour la connexion Google."
+        host
+          ? `Ce domaine (${host}) n'est pas autorisé pour la connexion Google.`
+          : "Ce domaine n'est pas autorisé pour la connexion Google."
       );
     }
     throw new Error(err?.message || 'Connexion Google impossible.');
