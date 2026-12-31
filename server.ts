@@ -7,7 +7,18 @@ import dotenv from "dotenv";
 dotenv.config();
 
 const app = express();
-const PORT = 3000;
+const portArgIdx = process.argv.indexOf("--port");
+const portFromArg =
+  portArgIdx !== -1 && process.argv[portArgIdx + 1]
+    ? Number(process.argv[portArgIdx + 1])
+    : NaN;
+const portFromEnv = Number(process.env.PORT);
+const PORT =
+  Number.isInteger(portFromArg) && portFromArg > 0 && portFromArg <= 65535
+    ? portFromArg
+    : Number.isInteger(portFromEnv) && portFromEnv > 0 && portFromEnv <= 65535
+      ? portFromEnv
+      : 3000;
 
 app.use(express.json({ limit: "15mb" }));
 
@@ -18,7 +29,8 @@ const ALLOWED_ORIGINS = new Set<string>([
   "https://localhost",
   "http://localhost",
   "capacitor://localhost",
-  "http://localhost:3000",
+  `http://localhost:${PORT}`,
+  `http://127.0.0.1:${PORT}`,
   ...(process.env.APP_URL ? [process.env.APP_URL.replace(/\/$/, "")] : []),
   ...(process.env.CORS_ORIGINS || "")
     .split(",")

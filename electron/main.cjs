@@ -118,7 +118,8 @@ async function createWindow() {
     staticServer = started.server;
     await mainWindow.loadURL(`http://127.0.0.1:${started.port}`);
   } else {
-    await mainWindow.loadURL('http://127.0.0.1:3000');
+    const fallbackPort = process.env.PORT || '3000';
+    await mainWindow.loadURL(`http://127.0.0.1:${fallbackPort}`);
   }
 
   mainWindow.on('closed', () => {
