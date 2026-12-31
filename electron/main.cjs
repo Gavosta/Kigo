@@ -20,10 +20,12 @@ let staticServer = null;
 function resolveAppIconPath() {
   const candidates = [
     process.resourcesPath ? path.join(process.resourcesPath, 'icon.ico') : null,
-    path.join(__dirname, '..', 'build', 'icon.ico'),
+    process.resourcesPath ? path.join(process.resourcesPath, 'kigo-icon.png') : null,
     path.join(__dirname, '..', 'dist', 'icon.ico'),
     path.join(__dirname, '..', 'public', 'icon.ico'),
+    path.join(__dirname, '..', 'build', 'icon.ico'),
     path.join(__dirname, '..', 'dist', 'pwa-512x512.png'),
+    path.join(__dirname, '..', 'public', 'pwa-512x512.png'),
     path.join(__dirname, '..', 'public', 'kigo-logo.png'),
   ].filter(Boolean);
 

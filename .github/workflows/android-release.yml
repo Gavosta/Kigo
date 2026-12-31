@@ -49,6 +49,10 @@ jobs:
         run: |
           npx cap add android
           npx cap sync android
+          if [ -f android/gradle/wrapper/gradle-wrapper.properties ]; then
+            sed -i 's|^distributionUrl=.*|distributionUrl=https\\://services.gradle.org/distributions/gradle-8.14.9-bin.zip|' android/gradle/wrapper/gradle-wrapper.properties
+            sed -i '/^distributionSha256Sum=/d' android/gradle/wrapper/gradle-wrapper.properties
+          fi
           mkdir -p android/app/src/main/res/values-v35
           cat > android/app/src/main/res/values-v35/styles.xml <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>

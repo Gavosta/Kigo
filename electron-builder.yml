@@ -4,7 +4,6 @@ copyright: Copyright © 2026 Kigo
 
 directories:
   output: release-windows
-  buildResources: build
 
 npmRebuild: false
 
@@ -16,11 +15,11 @@ files:
   - '!node_modules/**/*'
 
 extraResources:
-  - from: build/icon.ico
-    to: icon.ico
+  - from: public/pwa-512x512.png
+    to: kigo-icon.png
 
 win:
-  icon: build/icon.ico
+  icon: public/pwa-512x512.png
   artifactName: Kigo-${version}-Windows-${arch}.${ext}
   target:
     - target: nsis
@@ -37,9 +36,6 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: Kigo
-  installerIcon: build/icon.ico
-  uninstallerIcon: build/icon.ico
-  installerHeaderIcon: build/icon.ico
 
 portable:
   artifactName: Kigo-${version}-Portable.exe
