@@ -1,6 +1,7 @@
 import type { FullUserSession } from './storage';
 import { clearGoogleDriveToken } from './googleAuth';
-import { getInAppVoiceSettings } from './audio';
+import { getInAppVoiceSettings, getVoicePreferences } from './audio';
+import { CURRENT_APP_VERSION } from './appUpdate';
 
 export const DRIVE_SAVE_FILENAME = 'kigo-save-v1.json';
 
@@ -48,6 +49,13 @@ async function listDriveSaveFiles(
   if (res.status === 401) {
     clearGoogleDriveToken();
     return { files: [], needsAuth: true };
+  }
+
+  if (res.status === 403) {
+    return {
+      files: [],
+      error: "Accès à Google Drive refusé. Reconnectez-vous en autorisant l'accès privé à l'application.",
+    };
   }
 
   if (!res.ok) {
@@ -131,10 +139,31 @@ export async function writeSaveToGoogleDrive(
       targetFileId = listed.files[0]?.id || null;
     }
 
+    const trimmedThreads: Record<string, any[]> = {};
+    if (session.aiChatThreads && typeof session.aiChatThreads === 'object') {
+      const entries = Object.entries(session.aiChatThreads).slice(0, 24);
+      for (const [key, list] of entries) {
+        if (Array.isArray(list) && list.length > 0) {
+          trimmedThreads[key] = list.slice(-30);
+        }
+      }
+    }
+
+    const voicePrefs = session.preferences?.voicePreferencesByLang || getVoicePreferences();
     const compactPayload = {
       ...session,
       lessonHistory: (session.lessonHistory || []).slice(0, 250),
       voiceSettings: session.voiceSettings || getInAppVoiceSettings(),
+      preferences: session.preferences
+        ? {
+            ...session.preferences,
+            voicePreferencesByLang: voicePrefs,
+          }
+        : undefined,
+      aiChatThreads: trimmedThreads,
+      appVersion: CURRENT_APP_VERSION,
+      devicePlatform:
+        typeof navigator !== 'undefined' ? navigator.platform || 'web' : 'web',
       savedAt: Date.now(),
     };
     const serialized = JSON.stringify(compactPayload);

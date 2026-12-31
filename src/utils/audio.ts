@@ -46,11 +46,37 @@ export interface InAppVoiceSettings {
 
 const VOICE_SETTINGS_KEY = 'kigo_inapp_voice_settings_v2';
 const VOICE_PREFS_KEY = 'kigo_speech_voice_preferences_v1';
+const SOUND_FX_KEY = 'kigo_sound_effects_enabled_v1';
+
+let soundEffectsEnabledCache: boolean | null = null;
+
+export function isSoundEffectsEnabled(): boolean {
+  if (soundEffectsEnabledCache !== null) return soundEffectsEnabledCache;
+  try {
+    const raw = typeof window !== 'undefined' ? window.localStorage.getItem(SOUND_FX_KEY) : null;
+    soundEffectsEnabledCache = raw === null ? true : raw !== 'false';
+  } catch {
+    soundEffectsEnabledCache = true;
+  }
+  return soundEffectsEnabledCache;
+}
+
+export function setSoundEffectsEnabled(enabled: boolean): void {
+  soundEffectsEnabledCache = Boolean(enabled);
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(SOUND_FX_KEY, soundEffectsEnabledCache ? 'true' : 'false');
+    }
+  } catch {
+    // ignore
+  }
+}
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
 
   getContext(): AudioContext | null {
+    if (!isSoundEffectsEnabled()) return null;
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
@@ -228,6 +254,15 @@ export function setVoicePreference(languageId: string, voiceURI: string, gender?
     } else {
       prefs[languageId] = voiceURI;
     }
+    localStorage.setItem(VOICE_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore
+  }
+}
+
+export function setAllVoicePreferences(prefs: Record<string, string>): void {
+  try {
+    if (!prefs || typeof prefs !== 'object') return;
     localStorage.setItem(VOICE_PREFS_KEY, JSON.stringify(prefs));
   } catch {
     // ignore

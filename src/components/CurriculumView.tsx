@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Lock,
@@ -7,14 +7,12 @@ import {
   BookOpen,
   Headphones,
   Zap,
-  Crown,
   Unlock,
   Layers,
   Compass,
   ArrowUpRight,
   Mic,
   ChevronDown,
-  ChevronUp,
 } from 'lucide-react';
 import { Unit, Lesson, UserStats, UnitCategory, VocabularyCard } from '../types';
 import { UNITS_DATA, SUPPORTED_LANGUAGES } from '../data/learningData';
@@ -43,9 +41,13 @@ interface CurriculumViewProps {
   onResetProgress?: () => void;
   onForceSync?: () => void;
   isDbSynced?: boolean;
+  initialCategoryFilter?: UnitCategory | 'all';
+  initialSelectedUnitId?: string;
+  compactMode?: boolean;
+  onCategoryFilterChange?: (filter: UnitCategory | 'all') => void;
+  onSelectedUnitChange?: (languageId: string, unitId: string) => void;
 }
 
-const RECAP_LEVELS = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75];
 
 export const CurriculumView: React.FC<CurriculumViewProps> = ({
   stats,
@@ -60,15 +62,26 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
   onPracticeActivityCompleted,
   onStartRecap,
   onResetProgress,
+  initialCategoryFilter = 'all',
+  initialSelectedUnitId,
+  compactMode = false,
+  onCategoryFilterChange,
+  onSelectedUnitChange,
 }) => {
   const languageId = stats.selectedLanguage;
-  const currentLang = SUPPORTED_LANGUAGES.find((l) => l.id === languageId) || SUPPORTED_LANGUAGES[0];
-  const units: Unit[] = UNITS_DATA[languageId] || UNITS_DATA.es;
+  const currentLang = useMemo(
+    () => SUPPORTED_LANGUAGES.find((l) => l.id === languageId) || SUPPORTED_LANGUAGES[0],
+    [languageId]
+  );
+  const units: Unit[] = useMemo(() => UNITS_DATA[languageId] || UNITS_DATA.es, [languageId]);
 
-  const [activeCategoryFilter, setActiveCategoryFilter] = useState<UnitCategory | 'all'>('all');
-  const [selectedUnitId, setSelectedUnitId] = useState<string>(units[0]?.id || '');
+  const [activeCategoryFilter, setActiveCategoryFilter] = useState<UnitCategory | 'all'>(
+    initialCategoryFilter
+  );
+  const [selectedUnitId, setSelectedUnitId] = useState<string>(
+    initialSelectedUnitId || units[0]?.id || ''
+  );
   const [showUnitDropdown, setShowUnitDropdown] = useState<boolean>(false);
-  const [showAllRecaps, setShowAllRecaps] = useState<boolean>(false);
   const [activeGuidebookUnit, setActiveGuidebookUnit] = useState<Unit | null>(null);
   const [showDictationModal, setShowDictationModal] = useState<boolean>(false);
   const [dictationMode, setDictationMode] = useState<'all' | 'vocal'>('all');
@@ -79,16 +92,25 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
   const [lockedModalUnit, setLockedModalUnit] = useState<Unit | null>(null);
   const [unlockedCelebration, setUnlockedCelebration] = useState<string | null>(null);
 
-  const filteredUnits =
-    activeCategoryFilter === 'all'
-      ? units
-      : units.filter((u) => getUnitCategory(u) === activeCategoryFilter);
+  useEffect(() => {
+    setActiveCategoryFilter(initialCategoryFilter);
+  }, [initialCategoryFilter]);
+
+  const filteredUnits = useMemo(
+    () =>
+      activeCategoryFilter === 'all'
+        ? units
+        : units.filter((u) => getUnitCategory(u) === activeCategoryFilter),
+    [units, activeCategoryFilter]
+  );
 
   useEffect(() => {
-    if (!filteredUnits.some((u) => u.id === selectedUnitId)) {
+    if (initialSelectedUnitId && filteredUnits.some((u) => u.id === initialSelectedUnitId)) {
+      setSelectedUnitId(initialSelectedUnitId);
+    } else if (!filteredUnits.some((u) => u.id === selectedUnitId)) {
       setSelectedUnitId(filteredUnits[0]?.id || '');
     }
-  }, [languageId, activeCategoryFilter, filteredUnits, selectedUnitId]);
+  }, [languageId, activeCategoryFilter, filteredUnits, initialSelectedUnitId]);
 
   const selectedUnit = filteredUnits.find((u) => u.id === selectedUnitId) || filteredUnits[0];
   const visibleUnits = selectedUnit ? [selectedUnit] : [];
@@ -116,31 +138,37 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
     return success;
   };
 
-  const totalLessonsInCurriculum = units.reduce((acc, u) => acc + u.lessons.length, 0);
-  const userCompletedInLang = units.reduce(
-    (acc, u) => acc + u.lessons.filter((l) => completedLessonIds.includes(l.id)).length,
-    0
+  const totalLessonsInCurriculum = useMemo(
+    () => units.reduce((acc, u) => acc + u.lessons.length, 0),
+    [units]
+  );
+  const userCompletedInLang = useMemo(
+    () =>
+      units.reduce(
+        (acc, u) => acc + u.lessons.filter((l) => completedLessonIds.includes(l.id)).length,
+        0
+      ),
+    [units, completedLessonIds]
   );
   const masteryPercentage = Math.round(
     (userCompletedInLang / Math.max(1, totalLessonsInCurriculum)) * 100
   );
 
-  const nextUnlockedRecap = RECAP_LEVELS.find(
-    (lvl) => stats.level >= lvl && !(stats.recapCompletedLevels || []).includes(lvl)
-  );
-  const completedRecapsCount = (stats.recapCompletedLevels || []).length;
-
   return (
-    <div className="bg-slate-950 pb-10">
+    <div className="bg-slate-950 pb-8">
       {unlockedCelebration && (
         <div className="fixed top-[calc(var(--kigo-safe-top)+4rem)] left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-emerald-950 border border-emerald-500/60 text-emerald-200 text-xs font-semibold shadow-2xl">
           {unlockedCelebration}
         </div>
       )}
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 lg:py-7 lg:grid lg:grid-cols-12 lg:gap-7 items-start">
+      <div
+        className={`w-full px-3 sm:px-5 lg:px-6 ${
+          compactMode ? 'py-3 lg:py-4' : 'py-4 lg:py-5'
+        } lg:grid lg:grid-cols-12 xl:grid-cols-[minmax(0,1fr)_320px] gap-4 lg:gap-5 items-start`}
+      >
         {/* LEFT / PRIMARY COLUMN: Curriculum & Practice */}
-        <div className="lg:col-span-8 space-y-5">
+        <div className="lg:col-span-8 xl:col-span-1 space-y-4">
           {/* Compact Overview Banner */}
           <section className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
             <div className="flex items-start justify-between flex-wrap gap-3">
@@ -187,6 +215,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
                 onClick={() => {
                   sounds.playTap();
                   setActiveCategoryFilter('all');
+                  onCategoryFilterChange?.('all');
                 }}
                 className={`min-h-[38px] px-3.5 py-1.5 rounded-xl font-medium whitespace-nowrap transition cursor-pointer shrink-0 ${
                   activeCategoryFilter === 'all'
@@ -203,6 +232,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
                   onClick={() => {
                     sounds.playTap();
                     setActiveCategoryFilter(cat.id);
+                    onCategoryFilterChange?.(cat.id);
                   }}
                   className={`min-h-[38px] px-3.5 py-1.5 rounded-xl font-medium whitespace-nowrap transition cursor-pointer shrink-0 ${
                     activeCategoryFilter === cat.id
@@ -267,6 +297,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
                             onClick={() => {
                               sounds.playTap();
                               setSelectedUnitId(unit.id);
+                              onSelectedUnitChange?.(languageId, unit.id);
                               setShowUnitDropdown(false);
                             }}
                             className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left text-xs transition cursor-pointer ${
@@ -369,9 +400,9 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
                     )}
                   </div>
 
-                  <div className="p-5">
+                  <div className="p-4 sm:p-5">
                     {unlocked ? (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
                         {unit.lessons.map((lesson) => {
                           const isCompleted = completedLessonIds.includes(lesson.id);
                           const isChest = lesson.isChest;
@@ -465,7 +496,7 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
               <span className="text-xs text-slate-400">Pratique ciblée</span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
               <button
                 type="button"
                 id="curriculum-trigger-dictation-btn"
@@ -549,96 +580,10 @@ export const CurriculumView: React.FC<CurriculumViewProps> = ({
               </button>
             </div>
           </section>
-
-          {/* Compact Collapsible Recapitulatif Section */}
-          <section className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-3">
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
-                  <Crown className="w-4 h-4" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-bold text-white">Récapitulatifs d'apprentissage</h2>
-                  <p className="text-xs text-slate-400 tabular-nums">
-                    Mélange de défis déjà vus · {completedRecapsCount}/15 validés
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  sounds.playTap();
-                  setShowAllRecaps(!showAllRecaps);
-                }}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-              >
-                <span>{showAllRecaps ? 'Masquer' : 'Voir les bilans'}</span>
-                {showAllRecaps ? (
-                  <ChevronUp className="w-4 h-4" />
-                ) : (
-                  <ChevronDown className="w-4 h-4" />
-                )}
-              </button>
-            </div>
-
-            {nextUnlockedRecap && (
-              <button
-                type="button"
-                id="launch-ready-recap-btn"
-                onClick={() => {
-                  sounds.playTap();
-                  if (onStartRecap) onStartRecap(nextUnlockedRecap);
-                }}
-                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition active:scale-98"
-              >
-                <Crown className="w-4 h-4 fill-slate-950" />
-                <span>Lancer le Récapitulatif #{nextUnlockedRecap / 5} disponible</span>
-                <ArrowUpRight className="w-4 h-4" />
-              </button>
-            )}
-
-            {showAllRecaps && (
-              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 pt-2 border-t border-slate-800">
-                {RECAP_LEVELS.map((recapLvl, idx) => {
-                  const isUnlocked = stats.level >= recapLvl;
-                  const isDone = (stats.recapCompletedLevels || []).includes(recapLvl);
-                  const bilanIndex = idx + 1;
-
-                  return (
-                    <button
-                      type="button"
-                      key={recapLvl}
-                      id={`quick-recap-chip-${recapLvl}`}
-                      disabled={!isUnlocked}
-                      onClick={() => {
-                        sounds.playTap();
-                        if (isUnlocked && onStartRecap) {
-                          onStartRecap(recapLvl);
-                        }
-                      }}
-                      className={`min-h-[48px] p-2 rounded-xl text-xs font-bold transition flex flex-col items-center justify-center gap-0.5 ${
-                        isDone
-                          ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 hover:bg-emerald-500/25 cursor-pointer'
-                          : isUnlocked
-                          ? 'bg-amber-400 text-slate-950 hover:bg-amber-300 cursor-pointer'
-                          : 'bg-slate-950 border border-slate-800 text-slate-500 opacity-60 cursor-not-allowed'
-                      }`}
-                    >
-                      <span>Récap {bilanIndex}</span>
-                      <span className="text-[10px] font-medium">
-                        {isDone ? 'Validé' : isUnlocked ? 'Prêt' : 'Verrouillé'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </section>
         </div>
 
         {/* RIGHT COLUMN: Study Companion Deck */}
-        <aside className="mt-6 lg:mt-0 lg:col-span-4 space-y-5">
+        <aside className="mt-5 lg:mt-0 lg:col-span-4 xl:col-span-1 space-y-4">
           {/* SRS Vocabulary Vault */}
           <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
             <div className="flex items-center justify-between">

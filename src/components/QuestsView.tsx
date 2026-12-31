@@ -26,6 +26,7 @@ import {
   WeeklyChallengesState,
   LessonHistoryEntry,
   VocabularyCard,
+  QuestsSubTab,
 } from '../types';
 import { sounds } from '../utils/audio';
 import { formatTimeUntilNextMonday, calculateThreeDaySuccessRate } from '../utils/weeklyChallenges';
@@ -46,6 +47,8 @@ interface QuestsViewProps {
   onOpenAchievementCelebration?: (achievement: Achievement) => void;
   onRecalibrateWeeklyChallenges?: () => void;
   hasClaimedMysteryChest: boolean;
+  initialTab?: QuestsSubTab;
+  onSubTabChange?: (tab: QuestsSubTab) => void;
 }
 
 export const QuestsView: React.FC<QuestsViewProps> = ({
@@ -63,8 +66,14 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
   onOpenAchievementCelebration,
   onRecalibrateWeeklyChallenges,
   hasClaimedMysteryChest,
+  initialTab = 'weekly',
+  onSubTabChange,
 }) => {
-  const [activeTab, setActiveTab] = useState<'daily' | 'weekly' | 'achievements'>('weekly');
+  const [activeTab, setActiveTab] = useState<QuestsSubTab>(initialTab);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
   const preferences = useMemo(
     () => analyzeUserLessonPreferences(lessonHistory, stats, vocabularyCards),
@@ -196,6 +205,7 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
           onClick={() => {
             sounds.playTap();
             setActiveTab('weekly');
+            onSubTabChange?.('weekly');
           }}
           className={`min-h-[44px] py-2 px-3 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer ${
             activeTab === 'weekly'
@@ -217,6 +227,7 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
           onClick={() => {
             sounds.playTap();
             setActiveTab('daily');
+            onSubTabChange?.('daily');
           }}
           className={`min-h-[44px] py-2 px-3 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer ${
             activeTab === 'daily'
@@ -238,6 +249,7 @@ export const QuestsView: React.FC<QuestsViewProps> = ({
           onClick={() => {
             sounds.playTap();
             setActiveTab('achievements');
+            onSubTabChange?.('achievements');
           }}
           className={`min-h-[44px] py-2 px-3 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer ${
             activeTab === 'achievements'

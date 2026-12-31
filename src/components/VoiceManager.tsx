@@ -32,7 +32,10 @@ const SAMPLE_TEXT: Record<string, string> = {
   nl: 'Hoi! Leuk dat je er weer bent. Laten we vandaag samen ontspannen oefenen.',
 };
 
-export const VoiceManager: React.FC<{ defaultLanguage?: string }> = ({ defaultLanguage = 'es' }) => {
+export const VoiceManager: React.FC<{
+  defaultLanguage?: string;
+  onVoiceSettingsChange?: () => void;
+}> = ({ defaultLanguage = 'es', onVoiceSettingsChange }) => {
   const [settings, setSettings] = useState(() => getInAppVoiceSettings());
   const [activeLanguage, setActiveLanguage] = useState<string>(defaultLanguage);
   const [isTesting, setIsTesting] = useState(false);
@@ -111,6 +114,7 @@ export const VoiceManager: React.FC<{ defaultLanguage?: string }> = ({ defaultLa
     const next = { gender, voiceId: defaultForGender };
     setSettings(next);
     setInAppVoiceSettings(next);
+    onVoiceSettingsChange?.();
     handleListen(next);
   };
 
@@ -119,6 +123,7 @@ export const VoiceManager: React.FC<{ defaultLanguage?: string }> = ({ defaultLa
     const next = { ...settings, voiceId };
     setSettings(next);
     setInAppVoiceSettings(next);
+    onVoiceSettingsChange?.();
     handleListen(next);
   };
 
@@ -126,6 +131,7 @@ export const VoiceManager: React.FC<{ defaultLanguage?: string }> = ({ defaultLa
     sounds.playTap();
     setSelectedLocalUri(uri);
     setVoicePreference(activeLanguage, uri, settings.gender);
+    onVoiceSettingsChange?.();
     handleListen({ ...settings, overrideVoiceURI: uri });
   };
 

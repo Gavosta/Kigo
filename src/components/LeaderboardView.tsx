@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Trophy,
   Users,
@@ -11,7 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { FriendLeaderboardUser, UserStats } from '../types';
+import { FriendLeaderboardUser, LeaderboardSubTab, UserStats } from '../types';
 import { sounds } from '../utils/audio';
 
 interface LeaderboardViewProps {
@@ -19,6 +19,8 @@ interface LeaderboardViewProps {
   leaderboard: FriendLeaderboardUser[];
   onAddFriend: (name: string) => void;
   onSendCheer: (userId: string) => void;
+  initialTab?: LeaderboardSubTab;
+  onSubTabChange?: (tab: LeaderboardSubTab) => void;
 }
 
 export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
@@ -26,11 +28,17 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   leaderboard,
   onAddFriend,
   onSendCheer,
+  initialTab = 'league',
+  onSubTabChange,
 }) => {
-  const [activeTab, setActiveTab] = useState<'league' | 'friends'>('league');
+  const [activeTab, setActiveTab] = useState<LeaderboardSubTab>(initialTab);
   const [newFriendName, setNewFriendName] = useState('');
   const [showAddSuccess, setShowAddSuccess] = useState(false);
   const [cheeredUsers, setCheeredUsers] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
   const sortedUsers = [...leaderboard].sort((a, b) => b.xp - a.xp);
   const friendsOnly = sortedUsers.filter((u) => u.isFriend);
@@ -61,10 +69,11 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
   };
 
   return (
-    <div className="w-full space-y-5 pb-8">
+    <div className="w-full lg:grid lg:grid-cols-12 gap-5 items-start pb-8">
+      <div className="lg:col-span-4 space-y-4 mb-5 lg:mb-0">
       {/* En-tête de ligue */}
       <div className="rounded-3xl bg-slate-900/90 border border-slate-800/90 p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-col gap-4">
           <div className="flex items-center gap-3.5">
             <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
               <Trophy className="w-6 h-6" />
@@ -80,8 +89,8 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
             </div>
           </div>
 
-          <div className="sm:text-right">
-            <span className="text-[11px] font-semibold text-slate-400 block">
+          <div className="flex items-center justify-between pt-3 border-t border-slate-800">
+            <span className="text-[11px] font-semibold text-slate-400">
               Bonus podium (Top 3)
             </span>
             <span className="text-sm font-extrabold text-amber-300 tabular-nums">
@@ -97,6 +106,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
             onClick={() => {
               sounds.playTap();
               setActiveTab('league');
+              onSubTabChange?.('league');
             }}
             className={`min-h-[44px] py-2 text-xs font-bold rounded-xl transition flex items-center justify-center gap-2 cursor-pointer ${
               activeTab === 'league'
@@ -105,7 +115,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
             }`}
           >
             <Trophy className="w-4 h-4" />
-            <span>Classement Ligue</span>
+            <span>Classement</span>
           </button>
 
           <button
@@ -113,6 +123,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
             onClick={() => {
               sounds.playTap();
               setActiveTab('friends');
+              onSubTabChange?.('friends');
             }}
             className={`min-h-[44px] py-2 text-xs font-bold rounded-xl transition flex items-center justify-center gap-2 cursor-pointer ${
               activeTab === 'friends'
@@ -121,44 +132,45 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
             }`}
           >
             <Users className="w-4 h-4" />
-            <span>Mes Amis ({friendsOnly.length})</span>
+            <span>Amis ({friendsOnly.length})</span>
           </button>
         </div>
       </div>
 
       {/* Ajout d'ami */}
-      {activeTab === 'friends' && (
-        <form onSubmit={handleAddFriendSubmit} className="space-y-2">
-          <div className="flex gap-2">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-slate-400" />
-              <input
-                type="text"
-                id="search-friend-input"
-                value={newFriendName}
-                onChange={(e) => setNewFriendName(e.target.value)}
-                placeholder="Ajouter un ami par prénom ou pseudo..."
-                className="w-full min-h-[44px] pl-10 pr-3 py-2.5 bg-slate-900 border border-slate-800 rounded-2xl text-xs text-white placeholder-slate-400 focus:outline-none focus:border-amber-500"
-              />
-            </div>
-            <button
-              type="submit"
-              id="submit-add-friend-btn"
-              className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 active:scale-95 transition cursor-pointer shrink-0"
-            >
-              <UserPlus className="w-4 h-4" />
-              <span>Ajouter</span>
-            </button>
+      <form onSubmit={handleAddFriendSubmit} className="rounded-3xl bg-slate-900/90 border border-slate-800/90 p-4 space-y-2.5">
+        <div className="text-xs font-bold text-slate-200">Ajouter un ami</div>
+        <div className="flex gap-2">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
+            <input
+              type="text"
+              id="search-friend-input"
+              value={newFriendName}
+              onChange={(e) => setNewFriendName(e.target.value)}
+              placeholder="Prénom ou pseudo..."
+              className="w-full min-h-[40px] pl-9 pr-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-400 focus:outline-none focus:border-amber-500"
+            />
           </div>
-          {showAddSuccess && (
-            <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-medium flex items-center gap-1.5">
-              <Check className="w-4 h-4" />
-              <span>Ami ajouté à votre cercle Kigo !</span>
-            </div>
-          )}
-        </form>
-      )}
+          <button
+            type="submit"
+            id="submit-add-friend-btn"
+            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 active:scale-95 transition cursor-pointer shrink-0"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>Ajouter</span>
+          </button>
+        </div>
+        {showAddSuccess && (
+          <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-medium flex items-center gap-1.5">
+            <Check className="w-4 h-4" />
+            <span>Ami ajouté à votre cercle Kigo !</span>
+          </div>
+        )}
+      </form>
+      </div>
 
+      <div className="lg:col-span-8 space-y-3">
       {/* Indication zone de promotion */}
       {activeTab === 'league' && (
         <div className="flex items-center justify-between text-xs font-semibold text-emerald-400 px-1">
@@ -168,7 +180,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
       )}
 
       {/* Liste du classement */}
-      <div className="space-y-2.5">
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-2.5">
         {visibleUsers.map((user, idx) => {
           const rank = idx + 1;
           const isTop3 = rank <= 3;
@@ -272,6 +284,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
             </div>
           );
         })}
+      </div>
       </div>
     </div>
   );

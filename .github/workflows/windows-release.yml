@@ -1,0 +1,52 @@
+name: Build and publish Windows App (.exe)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows-release:
+    runs-on: windows-latest
+    env:
+      KIGO_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Install web dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build web application
+        env:
+          VITE_APP_VERSION: ${{ env.KIGO_VERSION }}
+          VITE_GITHUB_REPOSITORY: ${{ github.repository }}
+          VITE_API_BASE_URL: ${{ vars.KIGO_API_BASE_URL }}
+          VITE_GOOGLE_WEB_CLIENT_ID: ${{ vars.KIGO_GOOGLE_WEB_CLIENT_ID }}
+        run: npm run build
+
+      - name: Install Electron packager tools
+        run: npm install --no-save electron@^35.0.0 electron-builder@^26.0.0
+
+      - name: Build Windows installer & portable .exe
+        run: npx electron-builder --win --x64 --config electron-builder.yml --publish never
+
+      - name: Publish Windows Release Assets
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ env.KIGO_VERSION }}
+          name: Kigo ${{ env.KIGO_VERSION }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          generate_release_notes: true
+          files: |
+            release-windows/*.exe

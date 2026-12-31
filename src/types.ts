@@ -55,6 +55,26 @@ export interface UserStats {
   recapCompletedLevels?: number[];
 }
 
+export type AppTabId = 'learn' | 'ai_chat' | 'leaderboard' | 'quests' | 'shop_profile';
+export type QuestsSubTab = 'daily' | 'weekly' | 'achievements';
+export type LeaderboardSubTab = 'league' | 'friends';
+export type AITutorLevel = 'débutant' | 'intermédiaire' | 'avancé';
+
+export interface UserPreferences {
+  activeTab: AppTabId;
+  curriculumCategoryFilter: UnitCategory | 'all';
+  selectedUnitIdByLang: Record<string, string>;
+  questsActiveTab: QuestsSubTab;
+  leaderboardActiveTab: LeaderboardSubTab;
+  aiTutorScenarioId: string;
+  aiTutorLevel: AITutorLevel;
+  soundEffectsEnabled: boolean;
+  autoSpeakEnabled: boolean;
+  sidebarCollapsed: boolean;
+  compactMode: boolean;
+  voicePreferencesByLang?: Record<string, string>;
+}
+
 export type ExerciseType =
   | 'multiple_choice'
   | 'word_order'

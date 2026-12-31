@@ -476,7 +476,31 @@ app.get("/api/daily-tip", async (req, res) => {
 async function startServer() {
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false },
+      plugins: [
+        {
+          name: "kigo-disable-hmr-client",
+          enforce: "post",
+          transform(code, id) {
+            if (id.includes("vite/dist/client/client.mjs")) {
+              return code
+                .replace(
+                  "transport.connect(createHMRHandler(handleMessage));",
+                  "/* HMR disabled in Express middlewareMode */"
+                )
+                .replace(
+                  'throw new Error("send was called before connect");',
+                  "return;"
+                )
+                .replace(
+                  'throw new Error("invoke was called before connect");',
+                  "return undefined;"
+                );
+            }
+            return null;
+          },
+        },
+      ],
       appType: "spa",
     });
     app.use(vite.middlewares);

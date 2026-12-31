@@ -1,13 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
 import { HeaderBar } from './components/HeaderBar';
 import { BottomNavBar, TabType } from './components/BottomNavBar';
+import { DesktopSidebar } from './components/DesktopSidebar';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { CurriculumView } from './components/CurriculumView';
-import { AIConversationView } from './components/AIConversationView';
-import { LeaderboardView } from './components/LeaderboardView';
-import { QuestsView } from './components/QuestsView';
-import { ShopAndProfileView } from './components/ShopAndProfileView';
-import { LessonModal } from './components/LessonModal';
-import { LevelProgressionModal } from './components/LevelProgressionModal';
 import { AccountModal } from './components/AccountModal';
 import { DriveConfirmModal } from './components/DriveConfirmModal';
 import { useAppToasts } from './hooks/useAppToasts';
@@ -31,6 +27,8 @@ import {
   VocabularyCard,
   WeeklyChallengesState,
   LessonHistoryEntry,
+  UserPreferences,
+  ConversationMessage,
 } from './types';
 import {
   INITIAL_DAILY_QUESTS,
@@ -39,7 +37,14 @@ import {
   INITIAL_VOCABULARY_CARDS,
   UNITS_DATA,
 } from './data/learningData';
-import { sounds, stopSpeaking } from './utils/audio';
+import {
+  sounds,
+  stopSpeaking,
+  getInAppVoiceSettings,
+  getVoicePreferences,
+  setSoundEffectsEnabled,
+  setAllVoicePreferences,
+} from './utils/audio';
 import { TtsMissingBanner } from './components/TtsMissingBanner';
 import { calculateLevelInfo } from './utils/levels';
 import {
@@ -48,6 +53,9 @@ import {
   createDefaultStats,
   DEFAULT_USER_EMAIL,
   DEFAULT_USERNAME,
+  DEFAULT_USER_PREFERENCES,
+  loadAiChatThreads,
+  saveAiChatThreads,
   inspectProgressFromGoogleDrive,
   sanitizeLoadedAccount,
   getSavedAccounts,
@@ -64,11 +72,47 @@ import {
 import { evaluateAchievements } from './utils/achievements';
 import { AchievementRewardModal } from './components/AchievementRewardModal';
 import { AchievementToastNotification } from './components/AchievementToastNotification';
-import { RecapLevelModal } from './components/RecapLevelModal';
-import { CloudCheck, Sparkles, X } from 'lucide-react';
+import { CloudCheck, Sparkles, X, Loader2 } from 'lucide-react';
+
+const AIConversationView = lazy(() =>
+  import('./components/AIConversationView').then((m) => ({ default: m.AIConversationView }))
+);
+const LeaderboardView = lazy(() =>
+  import('./components/LeaderboardView').then((m) => ({ default: m.LeaderboardView }))
+);
+const QuestsView = lazy(() =>
+  import('./components/QuestsView').then((m) => ({ default: m.QuestsView }))
+);
+const ShopAndProfileView = lazy(() =>
+  import('./components/ShopAndProfileView').then((m) => ({ default: m.ShopAndProfileView }))
+);
+const LessonModal = lazy(() =>
+  import('./components/LessonModal').then((m) => ({ default: m.LessonModal }))
+);
+const LevelProgressionModal = lazy(() =>
+  import('./components/LevelProgressionModal').then((m) => ({ default: m.LevelProgressionModal }))
+);
+const RecapLevelModal = lazy(() =>
+  import('./components/RecapLevelModal').then((m) => ({ default: m.RecapLevelModal }))
+);
+
+const TAB_LABELS: Record<TabType, string> = {
+  learn: 'Parcours d’apprentissage',
+  ai_chat: 'Tuteur IA en direct',
+  leaderboard: 'Ligue & Amis',
+  quests: 'Défis & Succès',
+  shop_profile: 'Profil & Synchronisation',
+};
+
+const TAB_ORDER: TabType[] = ['learn', 'ai_chat', 'leaderboard', 'quests', 'shop_profile'];
+
+const ViewFallback = () => (
+  <div className="h-full min-h-[240px] w-full flex items-center justify-center p-8 text-slate-400">
+    <Loader2 className="w-6 h-6 animate-spin text-emerald-400" />
+  </div>
+);
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<TabType>('learn');
   const [activeLesson, setActiveLesson] = useState<Lesson | null>(null);
   const [showLevelModal, setShowLevelModal] = useState<boolean>(false);
   const [showAccountModal, setShowAccountModal] = useState<boolean>(false);
@@ -112,11 +156,30 @@ export default function App() {
   const [leaderboard, setLeaderboard] = useState<FriendLeaderboardUser[]>(initialSession.leaderboard);
   const [hasClaimedMysteryChest, setHasClaimedMysteryChest] = useState<boolean>(initialSession.hasClaimedMysteryChest);
   const [lessonHistory, setLessonHistory] = useState<LessonHistoryEntry[]>(initialSession.lessonHistory || []);
+  const [preferences, setPreferences] = useState<UserPreferences>(() => ({
+    ...DEFAULT_USER_PREFERENCES,
+    ...(initialSession.preferences || {}),
+    voicePreferencesByLang: {
+      ...getVoicePreferences(),
+      ...(initialSession.preferences?.voicePreferencesByLang || {}),
+    },
+  }));
+  const [activeTab, setActiveTab] = useState<TabType>(
+    () => (initialSession.preferences?.activeTab as TabType) || 'learn'
+  );
+  const [aiChatThreads, setAiChatThreads] = useState<Record<string, ConversationMessage[]>>(
+    () => initialSession.aiChatThreads || loadAiChatThreads()
+  );
 
   const statsRef = useRef<UserStats>(stats);
   useEffect(() => {
     statsRef.current = stats;
   }, [stats]);
+
+  // Apply persisted sound FX preference on startup
+  useEffect(() => {
+    setSoundEffectsEnabled(preferences.soundEffectsEnabled);
+  }, [preferences.soundEffectsEnabled]);
 
   const appStartedAtRef = useRef<number>(Date.now());
 
@@ -188,6 +251,13 @@ export default function App() {
       hasClaimedMysteryChest,
       weeklyChallenges: weeklyState,
       lessonHistory,
+      voiceSettings: getInAppVoiceSettings(),
+      preferences: {
+        ...preferences,
+        activeTab,
+        voicePreferencesByLang: getVoicePreferences(),
+      },
+      aiChatThreads,
     });
 
     triggerAutoSaveToast(
@@ -214,7 +284,17 @@ export default function App() {
     hasClaimedMysteryChest,
     weeklyChallenges: weeklyState,
     lessonHistory,
+    voiceSettings: getInAppVoiceSettings(),
+    preferences: {
+      ...preferences,
+      activeTab,
+      voicePreferencesByLang: getVoicePreferences(),
+    },
+    aiChatThreads,
   });
+
+  const latestSnapshotRef = useRef<() => FullUserSession>(buildCurrentSessionSnapshot);
+  latestSnapshotRef.current = buildCurrentSessionSnapshot;
 
   // Subscribe to Firebase Auth state & keep local device cache flushed on hide
   useEffect(() => {
@@ -239,7 +319,7 @@ export default function App() {
     );
 
     const flushLocalSave = () => {
-      saveUserProgress(buildCurrentSessionSnapshot());
+      saveUserProgress(latestSnapshotRef.current());
     };
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
@@ -280,20 +360,128 @@ export default function App() {
     showWelcomeBanner,
   });
 
-  // Immediate automatic local cache saving across all metrics
+  // Helper to update synchronized preferences
+  const updatePreferences = useCallback(
+    (patch: Partial<UserPreferences>, markDriveDirty = true) => {
+      setPreferences((prev) => {
+        const next: UserPreferences = {
+          ...prev,
+          ...patch,
+          selectedUnitIdByLang: patch.selectedUnitIdByLang
+            ? { ...prev.selectedUnitIdByLang, ...patch.selectedUnitIdByLang }
+            : prev.selectedUnitIdByLang,
+          voicePreferencesByLang: patch.voicePreferencesByLang
+            ? { ...prev.voicePreferencesByLang, ...patch.voicePreferencesByLang }
+            : getVoicePreferences(),
+        };
+        if (typeof patch.soundEffectsEnabled === 'boolean') {
+          setSoundEffectsEnabled(patch.soundEffectsEnabled);
+        }
+        return next;
+      });
+      if (markDriveDirty) {
+        setHasPendingDriveSync(true);
+      }
+    },
+    [setHasPendingDriveSync]
+  );
+
+  const handleTabChange = useCallback(
+    (tab: TabType) => {
+      stopSpeaking();
+      setActiveTab(tab);
+      setPreferences((prev) => (prev.activeTab === tab ? prev : { ...prev, activeTab: tab }));
+    },
+    []
+  );
+
+  const handleVoiceSettingsChange = useCallback(() => {
+    setPreferences((prev) => ({
+      ...prev,
+      voicePreferencesByLang: getVoicePreferences(),
+    }));
+    setHasPendingDriveSync(true);
+  }, [setHasPendingDriveSync]);
+
+  const handleChatThreadsChange = useCallback(
+    (threads: Record<string, ConversationMessage[]>) => {
+      setAiChatThreads(threads);
+      setHasPendingDriveSync(true);
+    },
+    [setHasPendingDriveSync]
+  );
+
+  // Desktop keyboard shortcuts: Ctrl+1..5 (tabs), Ctrl+B (sidebar), Ctrl+S (Google Drive sync)
   useEffect(() => {
-    saveUserProgress({
-      stats,
-      completedLessonIds,
-      vocabularyCards,
-      quests,
-      achievements,
-      leaderboard,
-      hasClaimedMysteryChest,
-      weeklyChallenges: weeklyState,
-      lessonHistory,
-    });
-  }, [stats, completedLessonIds, vocabularyCards, quests, achievements, leaderboard, hasClaimedMysteryChest, weeklyState, lessonHistory]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if (e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        handleForceSync();
+        return;
+      }
+      if (isEditable) return;
+
+      if (e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        updatePreferences({ sidebarCollapsed: !preferences.sidebarCollapsed }, false);
+        return;
+      }
+      const num = Number(e.key);
+      if (num >= 1 && num <= 5 && TAB_ORDER[num - 1]) {
+        e.preventDefault();
+        handleTabChange(TAB_ORDER[num - 1]);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleForceSync, handleTabChange, preferences.sidebarCollapsed, updatePreferences]);
+
+  // Debounced automatic local cache saving across all metrics & preferences
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      saveUserProgress({
+        stats,
+        completedLessonIds,
+        vocabularyCards,
+        quests,
+        achievements,
+        leaderboard,
+        hasClaimedMysteryChest,
+        weeklyChallenges: weeklyState,
+        lessonHistory,
+        voiceSettings: getInAppVoiceSettings(),
+        preferences: {
+          ...preferences,
+          activeTab,
+          voicePreferencesByLang: getVoicePreferences(),
+        },
+        aiChatThreads,
+      });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [
+    stats,
+    completedLessonIds,
+    vocabularyCards,
+    quests,
+    achievements,
+    leaderboard,
+    hasClaimedMysteryChest,
+    weeklyState,
+    lessonHistory,
+    preferences,
+    activeTab,
+    aiChatThreads,
+  ]);
 
   // Dynamic live synchronization of Achievements with rewards & notification triggers
   useEffect(() => {
@@ -804,6 +992,8 @@ export default function App() {
     setLeaderboard(cleanLeaderboard);
     setHasClaimedMysteryChest(false);
     setLessonHistory([]);
+    setAiChatThreads({});
+    saveAiChatThreads({});
 
     saveUserProgress({
       stats: defaultStats,
@@ -815,6 +1005,15 @@ export default function App() {
       hasClaimedMysteryChest: false,
       weeklyChallenges: freshWeekly,
       lessonHistory: [],
+      voiceSettings: getInAppVoiceSettings(),
+      preferences: {
+        ...preferences,
+        activeTab,
+        selectedUnitIdByLang: {},
+        curriculumCategoryFilter: 'all',
+        voicePreferencesByLang: getVoicePreferences(),
+      },
+      aiChatThreads: {},
     });
 
     sounds.playVictory();
@@ -845,6 +1044,26 @@ export default function App() {
     setLeaderboard(session.leaderboard);
     setHasClaimedMysteryChest(session.hasClaimedMysteryChest);
     setLessonHistory(session.lessonHistory || []);
+
+    if (session.preferences) {
+      const mergedPrefs: UserPreferences = {
+        ...DEFAULT_USER_PREFERENCES,
+        ...session.preferences,
+      };
+      setPreferences(mergedPrefs);
+      if (mergedPrefs.activeTab) {
+        setActiveTab(mergedPrefs.activeTab);
+      }
+      setSoundEffectsEnabled(mergedPrefs.soundEffectsEnabled);
+      if (mergedPrefs.voicePreferencesByLang) {
+        setAllVoicePreferences(mergedPrefs.voicePreferencesByLang);
+      }
+    }
+
+    if (session.aiChatThreads) {
+      setAiChatThreads(session.aiChatThreads);
+      saveAiChatThreads(session.aiChatThreads);
+    }
   };
 
   // Connexion Google + Inspection Google Drive AppData (aucune écriture cloud sans confirmation explicite)
@@ -932,179 +1151,235 @@ export default function App() {
     triggerAutoSaveToast('Déconnecté de Google • Progression conservée sur cet appareil');
   };
 
-  const hasUnclaimedQuests =
-    quests.some((q) => q.completed && !q.claimed) ||
-    weeklyState.challenges.some((c) => c.completed && !c.claimed) ||
-    (weeklyState.challenges.every((c) => c.completed) && !weeklyState.allBonusClaimed);
+  const hasUnclaimedQuests = useMemo(
+    () =>
+      quests.some((q) => q.completed && !q.claimed) ||
+      weeklyState.challenges.some((c) => c.completed && !c.claimed) ||
+      (weeklyState.challenges.every((c) => c.completed) && !weeklyState.allBonusClaimed),
+    [quests, weeklyState]
+  );
+
+  const isDriveConnected = Boolean(authUser && !needsDriveAuth);
 
   return (
-    <div className="h-[100dvh] w-full overflow-hidden bg-slate-950 text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-white">
-      {/* Permanent Safe Area Guard (keeps clock, Wi-Fi and cellular status bar always unobstructed) */}
-      <div className="kigo-top-safe-guard" aria-hidden="true" />
-
-      {/* Top Header Bar */}
-      <HeaderBar
+    <div className="h-[100dvh] w-full overflow-hidden bg-slate-950 text-slate-100 flex selection:bg-emerald-500 selection:text-white">
+      {/* Desktop Collapsible Sidebar (hidden on mobile) */}
+      <DesktopSidebar
+        activeTab={activeTab}
+        onTabChange={handleTabChange}
+        collapsed={preferences.sidebarCollapsed}
+        onToggleCollapse={() =>
+          updatePreferences({ sidebarCollapsed: !preferences.sidebarCollapsed }, false)
+        }
+        hasUnclaimedQuests={hasUnclaimedQuests}
         stats={stats}
-        onLanguageChange={handleLanguageChange}
-        onOpenShop={() => setActiveTab('shop_profile')}
-        onOpenLevelModal={() => setShowLevelModal(true)}
-        onForceSync={handleForceSync}
+        isDriveConnected={isDriveConnected}
+        hasPendingDriveSync={hasPendingDriveSync}
+        onDriveAction={handleForceSync}
       />
 
-      {/* Reconnection Welcome Banner */}
-      {welcomeBanner && (
-        <div className="shrink-0 bg-emerald-950/90 border-b border-emerald-500/40 px-4 py-2.5 text-xs text-emerald-200 flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span className="font-semibold">{welcomeBanner}</span>
+      {/* Fluid Right Workspace Column */}
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+        {/* Permanent Safe Area Guard (keeps clock, Wi-Fi and cellular status bar always unobstructed) */}
+        <div className="kigo-top-safe-guard" aria-hidden="true" />
+
+        {/* Top Header Bar */}
+        <HeaderBar
+          stats={stats}
+          activeTabLabel={TAB_LABELS[activeTab]}
+          isDriveConnected={isDriveConnected}
+          hasPendingDriveSync={hasPendingDriveSync}
+          onLanguageChange={handleLanguageChange}
+          onOpenShop={() => handleTabChange('shop_profile')}
+          onOpenLevelModal={() => setShowLevelModal(true)}
+          onForceSync={handleForceSync}
+        />
+
+        {/* Reconnection Welcome Banner */}
+        {welcomeBanner && (
+          <div className="shrink-0 bg-emerald-950/90 border-b border-emerald-500/40 px-4 py-2.5 text-xs text-emerald-200 flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="font-semibold">{welcomeBanner}</span>
+            </div>
+            <button
+              onClick={() => setWelcomeBanner(null)}
+              className="text-emerald-400 hover:text-white p-1 rounded-lg cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
-          <button
-            onClick={() => setWelcomeBanner(null)}
-            className="text-emerald-400 hover:text-white p-1 rounded-lg"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
+        )}
 
-      {/* Floating Auto-Save Live Toast */}
-      {autoSaveToast && (
-        <div className="fixed top-[calc(var(--kigo-safe-top)+4rem)] right-4 z-40 px-3.5 py-2 rounded-xl bg-slate-900/95 border border-emerald-500/35 text-emerald-300 text-xs font-semibold shadow-xl flex items-center gap-2 backdrop-blur-md">
-          <CloudCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-          <span>{autoSaveToast}</span>
-        </div>
-      )}
+        {/* Floating Auto-Save Live Toast */}
+        {autoSaveToast && (
+          <div className="fixed top-[calc(var(--kigo-safe-top)+4rem)] right-4 z-40 px-3.5 py-2 rounded-xl bg-slate-900/95 border border-emerald-500/35 text-emerald-300 text-xs font-semibold shadow-xl flex items-center gap-2 backdrop-blur-md">
+            <CloudCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span>{autoSaveToast}</span>
+          </div>
+        )}
 
-      {/* Main View Area (only this container scrolls, never over top status bar) */}
-      <main className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden overscroll-contain">
-        {activeTab === 'learn' && (
-          <CurriculumView
-            stats={stats}
-            completedLessonIds={completedLessonIds}
-            vocabularyCards={vocabularyCards}
-            onUpdateCardMastery={handleUpdateCardMastery}
-            onSelectLesson={(lesson) => setActiveLesson(lesson)}
-            onOpenAIConversation={() => setActiveTab('ai_chat')}
-            onAwardXp={awardXp}
-            onAwardGems={awardGems}
-            onUnlockUnitWithGems={handleUnlockUnitWithGems}
-            onPracticeActivityCompleted={handlePracticeActivityCompleted}
-            onResetProgress={handleResetProgress}
-            onStartRecap={(lvl) => setActiveRecapLevel(lvl)}
-            onForceSync={handleForceSync}
-            isDbSynced={stats.syncStatus === 'synced'}
+        {/* Main Full-Width View Area (only this container scrolls) */}
+        <main className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden overscroll-contain">
+          {activeTab === 'learn' && (
+            <CurriculumView
+              stats={stats}
+              completedLessonIds={completedLessonIds}
+              vocabularyCards={vocabularyCards}
+              onUpdateCardMastery={handleUpdateCardMastery}
+              onSelectLesson={(lesson) => setActiveLesson(lesson)}
+              onOpenAIConversation={() => handleTabChange('ai_chat')}
+              onAwardXp={awardXp}
+              onAwardGems={awardGems}
+              onUnlockUnitWithGems={handleUnlockUnitWithGems}
+              onPracticeActivityCompleted={handlePracticeActivityCompleted}
+              onResetProgress={handleResetProgress}
+              onStartRecap={(lvl) => setActiveRecapLevel(lvl)}
+              onForceSync={handleForceSync}
+              isDbSynced={stats.syncStatus === 'synced'}
+              initialCategoryFilter={preferences.curriculumCategoryFilter}
+              initialSelectedUnitId={preferences.selectedUnitIdByLang?.[stats.selectedLanguage]}
+              compactMode={preferences.compactMode}
+              onCategoryFilterChange={(filter) =>
+                updatePreferences({ curriculumCategoryFilter: filter })
+              }
+              onSelectedUnitChange={(languageId, unitId) =>
+                updatePreferences({
+                  selectedUnitIdByLang: { [languageId]: unitId },
+                })
+              }
+            />
+          )}
+
+          <Suspense fallback={<ViewFallback />}>
+            {activeTab === 'ai_chat' && (
+              <div className="h-full w-full p-2 sm:p-3 lg:p-4">
+                <AIConversationView
+                  languageId={stats.selectedLanguage}
+                  onAwardXp={awardXp}
+                  onIncrementAIQuest={handleIncrementAIQuest}
+                  initialScenarioId={preferences.aiTutorScenarioId}
+                  initialLevel={preferences.aiTutorLevel}
+                  autoSpeakEnabled={preferences.autoSpeakEnabled}
+                  onScenarioChange={(aiTutorScenarioId) =>
+                    updatePreferences({ aiTutorScenarioId })
+                  }
+                  onLevelChange={(aiTutorLevel) => updatePreferences({ aiTutorLevel })}
+                  onChatThreadsChange={handleChatThreadsChange}
+                />
+              </div>
+            )}
+
+            {activeTab === 'leaderboard' && (
+              <div className="w-full py-4 px-3 sm:px-5 lg:px-6 pb-8">
+                <LeaderboardView
+                  stats={stats}
+                  leaderboard={leaderboard}
+                  onAddFriend={handleAddFriend}
+                  onSendCheer={handleSendCheer}
+                  initialTab={preferences.leaderboardActiveTab}
+                  onSubTabChange={(leaderboardActiveTab) =>
+                    updatePreferences({ leaderboardActiveTab })
+                  }
+                />
+              </div>
+            )}
+
+            {activeTab === 'quests' && (
+              <div className="w-full py-4 px-3 sm:px-5 lg:px-6 pb-8">
+                <QuestsView
+                  stats={stats}
+                  quests={quests}
+                  achievements={achievements}
+                  weeklyState={weeklyState}
+                  lessonHistory={lessonHistory}
+                  vocabularyCards={vocabularyCards}
+                  onClaimQuest={handleClaimQuest}
+                  onClaimWeeklyChallenge={handleClaimWeeklyChallenge}
+                  onClaimWeeklyBonus={handleClaimWeeklyBonus}
+                  onOpenMysteryChest={handleOpenMysteryChest}
+                  onRerollDailyQuests={handleRerollDailyQuests}
+                  onOpenAchievementCelebration={(ach) => setCurrentAchievementCelebration(ach)}
+                  onRecalibrateWeeklyChallenges={handleRecalibrateWeeklyChallenges}
+                  hasClaimedMysteryChest={hasClaimedMysteryChest}
+                  initialTab={preferences.questsActiveTab}
+                  onSubTabChange={(questsActiveTab) => updatePreferences({ questsActiveTab })}
+                />
+              </div>
+            )}
+
+            {activeTab === 'shop_profile' && (
+              <div className="w-full py-4 px-3 sm:px-5 lg:px-6 pb-8">
+                <ShopAndProfileView
+                  stats={stats}
+                  completedLessonsCount={completedLessonIds.length}
+                  lessonHistory={lessonHistory}
+                  onBuyItem={handleBuyItem}
+                  onResetProgress={handleResetProgress}
+                  onForceSync={handleForceSync}
+                  onInspectDrive={handleInspectDrive}
+                  onImportBackup={handleImportBackup}
+                  onOpenAccountModal={() => setShowAccountModal(true)}
+                  authUser={authUser}
+                  needsDriveAuth={needsDriveAuth}
+                  hasPendingDriveSync={hasPendingDriveSync}
+                  onGoogleSignIn={handleGoogleSignIn}
+                  onGoogleSignOut={handleGoogleSignOut}
+                  preferences={preferences}
+                  onUpdatePreferences={(patch) => updatePreferences(patch)}
+                  onVoiceSettingsChange={handleVoiceSettingsChange}
+                />
+              </div>
+            )}
+          </Suspense>
+        </main>
+
+        <TtsMissingBanner />
+
+        {/* Bottom Mobile Navigation (hidden on desktop) */}
+        <BottomNavBar
+          activeTab={activeTab}
+          onTabChange={handleTabChange}
+          hasUnclaimedQuests={hasUnclaimedQuests}
+        />
+      </div>
+
+      {/* Offline Connectivity Banner */}
+      <OfflineIndicator />
+
+      {/* Interactive Lesson & Progression Modals (lazy-loaded) */}
+      <Suspense fallback={null}>
+        {activeLesson && (
+          <LessonModal
+            lesson={activeLesson}
+            languageId={stats.selectedLanguage}
+            hearts={stats.hearts}
+            onComplete={handleLessonCompleted}
+            onLoseHeart={handleLoseHeart}
+            onRefillHearts={handleRefillHearts}
+            onClose={() => setActiveLesson(null)}
           />
         )}
 
-        {activeTab === 'ai_chat' && (
-          <div className="h-full max-w-4xl mx-auto p-3 sm:p-5">
-            <AIConversationView
-              languageId={stats.selectedLanguage}
-              onAwardXp={awardXp}
-              onIncrementAIQuest={handleIncrementAIQuest}
-            />
-          </div>
+        {showLevelModal && (
+          <LevelProgressionModal
+            xp={stats.xp}
+            recapCompletedLevels={stats.recapCompletedLevels || []}
+            onStartRecap={(lvl) => setActiveRecapLevel(lvl)}
+            onClose={() => setShowLevelModal(false)}
+            onResetProgress={handleResetProgress}
+          />
         )}
 
-        {activeTab === 'leaderboard' && (
-          <div className="max-w-4xl mx-auto py-5 px-4 sm:px-6 pb-10">
-            <LeaderboardView
-              stats={stats}
-              leaderboard={leaderboard}
-              onAddFriend={handleAddFriend}
-              onSendCheer={handleSendCheer}
-            />
-          </div>
+        {activeRecapLevel !== null && (
+          <RecapLevelModal
+            level={activeRecapLevel}
+            languageId={stats.selectedLanguage}
+            onClose={() => setActiveRecapLevel(null)}
+            onComplete={handleCompleteRecapLevel}
+          />
         )}
-
-        {activeTab === 'quests' && (
-          <div className="max-w-5xl mx-auto py-5 px-4 sm:px-6 pb-10">
-            <QuestsView
-              stats={stats}
-              quests={quests}
-              achievements={achievements}
-              weeklyState={weeklyState}
-              lessonHistory={lessonHistory}
-              vocabularyCards={vocabularyCards}
-              onClaimQuest={handleClaimQuest}
-              onClaimWeeklyChallenge={handleClaimWeeklyChallenge}
-              onClaimWeeklyBonus={handleClaimWeeklyBonus}
-              onOpenMysteryChest={handleOpenMysteryChest}
-              onRerollDailyQuests={handleRerollDailyQuests}
-              onOpenAchievementCelebration={(ach) => setCurrentAchievementCelebration(ach)}
-              onRecalibrateWeeklyChallenges={handleRecalibrateWeeklyChallenges}
-              hasClaimedMysteryChest={hasClaimedMysteryChest}
-            />
-          </div>
-        )}
-
-        {activeTab === 'shop_profile' && (
-          <div className="max-w-5xl mx-auto py-5 px-4 sm:px-6 pb-10">
-            <ShopAndProfileView
-              stats={stats}
-              completedLessonsCount={completedLessonIds.length}
-              lessonHistory={lessonHistory}
-              onBuyItem={handleBuyItem}
-              onResetProgress={handleResetProgress}
-              onForceSync={handleForceSync}
-              onInspectDrive={handleInspectDrive}
-              onImportBackup={handleImportBackup}
-              onOpenAccountModal={() => setShowAccountModal(true)}
-              authUser={authUser}
-              needsDriveAuth={needsDriveAuth}
-              hasPendingDriveSync={hasPendingDriveSync}
-              onGoogleSignIn={handleGoogleSignIn}
-              onGoogleSignOut={handleGoogleSignOut}
-            />
-          </div>
-        )}
-      </main>
-
-      <TtsMissingBanner />
-
-      {/* Bottom Mobile Navigation */}
-      <BottomNavBar
-        activeTab={activeTab}
-        onTabChange={(tab) => {
-          stopSpeaking();
-          setActiveTab(tab);
-        }}
-        hasUnclaimedQuests={hasUnclaimedQuests}
-      />
-
-      {/* Interactive Lesson Modal */}
-      {activeLesson && (
-        <LessonModal
-          lesson={activeLesson}
-          languageId={stats.selectedLanguage}
-          hearts={stats.hearts}
-          onComplete={handleLessonCompleted}
-          onLoseHeart={handleLoseHeart}
-          onRefillHearts={handleRefillHearts}
-          onClose={() => setActiveLesson(null)}
-        />
-      )}
-
-      {/* Level Progression Ladder Modal */}
-      {showLevelModal && (
-        <LevelProgressionModal
-          xp={stats.xp}
-          recapCompletedLevels={stats.recapCompletedLevels || []}
-          onStartRecap={(lvl) => setActiveRecapLevel(lvl)}
-          onClose={() => setShowLevelModal(false)}
-          onResetProgress={handleResetProgress}
-        />
-      )}
-
-      {/* Recap Milestone Review Modal */}
-      {activeRecapLevel !== null && (
-        <RecapLevelModal
-          level={activeRecapLevel}
-          languageId={stats.selectedLanguage}
-          onClose={() => setActiveRecapLevel(null)}
-          onComplete={handleCompleteRecapLevel}
-        />
-      )}
+      </Suspense>
 
       {/* Account Login, Reconnection & Google Drive Modal */}
       {showAccountModal && (

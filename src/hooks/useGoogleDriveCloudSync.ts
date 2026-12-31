@@ -8,10 +8,11 @@ import {
   deleteCloudSaveInGoogleDrive,
   inspectProgressFromGoogleDrive,
   sanitizeLoadedAccount,
+  saveAiChatThreads,
   saveUserProgress,
   syncProgressWithGoogleDrive,
 } from '../utils/storage';
-import { sounds } from '../utils/audio';
+import { setAllVoicePreferences, setSoundEffectsEnabled, sounds } from '../utils/audio';
 
 interface UseGoogleDriveCloudSyncParams {
   stats: UserStats;
@@ -198,6 +199,15 @@ export function useGoogleDriveCloudSync({
     );
     setDriveFileId(fileId);
     setHasPendingDriveSync(false);
+    if (normalized.aiChatThreads) {
+      saveAiChatThreads(normalized.aiChatThreads);
+    }
+    if (normalized.preferences) {
+      setSoundEffectsEnabled(normalized.preferences.soundEffectsEnabled);
+      if (normalized.preferences.voicePreferencesByLang) {
+        setAllVoicePreferences(normalized.preferences.voicePreferencesByLang);
+      }
+    }
     applySession(normalized);
     saveUserProgress(normalized);
     setPendingDriveAction(null);

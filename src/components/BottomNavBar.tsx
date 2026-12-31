@@ -24,7 +24,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   ];
 
   return (
-    <nav className="shrink-0 z-30 bg-slate-950/95 backdrop-blur-md border-t border-slate-800/90 pb-safe">
+    <nav className="lg:hidden shrink-0 z-30 bg-slate-950/95 backdrop-blur-md border-t border-slate-800/90 pb-safe">
       <div className="max-w-2xl mx-auto px-2 py-1 grid grid-cols-5 items-center">
         {tabs.map((tab) => {
           const Icon = tab.icon;

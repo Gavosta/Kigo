@@ -19,8 +19,10 @@ import {
   Volume2,
   DownloadCloud,
   LogOut,
+  SlidersHorizontal,
+  Bell,
 } from 'lucide-react';
-import { UserStats, ShopItem, LessonHistoryEntry } from '../types';
+import { UserStats, ShopItem, LessonHistoryEntry, UserPreferences } from '../types';
 import { SUPPORTED_LANGUAGES, UNITS_DATA } from '../data/learningData';
 import { sounds, speakText } from '../utils/audio';
 import { VoiceManager } from './VoiceManager';
@@ -50,6 +52,9 @@ interface ShopAndProfileViewProps {
   hasPendingDriveSync?: boolean;
   onGoogleSignIn?: () => Promise<void>;
   onGoogleSignOut?: () => Promise<void>;
+  preferences?: UserPreferences;
+  onUpdatePreferences?: (patch: Partial<UserPreferences>) => void;
+  onVoiceSettingsChange?: () => void;
 }
 
 export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
@@ -66,6 +71,9 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
   hasPendingDriveSync = false,
   onGoogleSignIn,
   onGoogleSignOut,
+  preferences,
+  onUpdatePreferences,
+  onVoiceSettingsChange,
 }) => {
   const [dailyTip, setDailyTip] = useState<{
     phrase: string;
@@ -254,7 +262,90 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
           </section>
 
           {/* Built-in Voices */}
-          <VoiceManager defaultLanguage={stats.selectedLanguage} />
+          <VoiceManager
+            defaultLanguage={stats.selectedLanguage}
+            onVoiceSettingsChange={onVoiceSettingsChange}
+          />
+
+          {/* Synchronized Preferences & Interface */}
+          {preferences && onUpdatePreferences && (
+            <section className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-violet-500/15 border border-violet-500/30 text-violet-300 flex items-center justify-center shrink-0">
+                  <SlidersHorizontal className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-white">Paramètres & Interface</h2>
+                  <p className="text-[11px] text-slate-400">
+                    Préférences sauvegardées sur cet appareil et synchronisées avec Google Drive
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {(
+                  [
+                    {
+                      key: 'soundEffectsEnabled',
+                      label: 'Effets sonores',
+                      desc: 'Sons de réussite, clics et récompenses',
+                      icon: Bell,
+                      value: preferences.soundEffectsEnabled,
+                    },
+                    {
+                      key: 'autoSpeakEnabled',
+                      label: 'Lecture auto du tuteur',
+                      desc: 'Lire automatiquement les réponses IA',
+                      icon: Volume2,
+                      value: preferences.autoSpeakEnabled,
+                    },
+                  ] as const
+                ).map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      id={`pref-toggle-${item.key}`}
+                      role="switch"
+                      aria-checked={item.value}
+                      onClick={() => {
+                        const nextValue = !item.value;
+                        onUpdatePreferences({ [item.key]: nextValue });
+                        if (item.key !== 'soundEffectsEnabled' || nextValue) {
+                          sounds.playTap();
+                        }
+                      }}
+                      className={`p-3 rounded-2xl border text-left transition flex items-center justify-between gap-3 cursor-pointer ${
+                        item.value
+                          ? 'bg-emerald-950/25 border-emerald-500/35'
+                          : 'bg-slate-950 border-slate-800 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <Icon
+                          className={`w-4 h-4 shrink-0 mt-0.5 ${
+                            item.value ? 'text-emerald-400' : 'text-slate-500'
+                          }`}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-100 truncate">{item.label}</div>
+                          <div className="text-[11px] text-slate-400 leading-snug">{item.desc}</div>
+                        </div>
+                      </div>
+                      <span
+                        className={`w-9 h-5 rounded-full p-0.5 shrink-0 transition-colors flex items-center ${
+                          item.value ? 'bg-emerald-500 justify-end' : 'bg-slate-700 justify-start'
+                        }`}
+                      >
+                        <span className="w-4 h-4 rounded-full bg-white shadow-sm" />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           {/* In-App Update Card */}
           <section
@@ -473,8 +564,8 @@ export const ShopAndProfileView: React.FC<ShopAndProfileViewProps> = ({
               <div className="space-y-2.5">
                 <p className="text-xs text-slate-400 leading-relaxed">
                   {authUser
-                    ? `Session rechargée pour ${authUser.email}. Reconnectez votre compte pour lire ou enregistrer votre progression dans Google Drive.`
-                    : 'Vos progrès sont stockés localement. Connectez votre compte Google pour sauvegarder votre progression dans Google Drive.'}
+                    ? `Session rechargée pour ${authUser.email}. Reconnectez votre compte pour synchroniser votre progression, paramètres, voix, sélections et conversations IA dans Google Drive.`
+                    : 'Vos progrès sont stockés localement. Connectez votre compte Google pour synchroniser votre progression, paramètres, voix, sélections et conversations IA dans Google Drive.'}
                 </p>
                 {onGoogleSignIn && (
                   <GoogleSignInButton

@@ -1,0 +1,35 @@
+appId: com.kigo.app
+productName: Kigo
+copyright: Copyright © 2026 Kigo
+
+directories:
+  output: release-windows
+  buildResources: build
+
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+  - '!dist/server.cjs*'
+
+win:
+  icon: build/icon.ico
+  artifactName: Kigo-${version}-Windows-${arch}.${ext}
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Kigo
+
+portable:
+  artifactName: Kigo-${version}-Portable.exe

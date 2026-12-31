@@ -7,6 +7,8 @@ import {
   SupportedLanguageId,
   WeeklyChallengesState,
   LessonHistoryEntry,
+  UserPreferences,
+  ConversationMessage,
 } from '../types';
 import {
   INITIAL_DAILY_QUESTS,
@@ -26,14 +28,58 @@ import {
   DriveWriteResult,
   DriveDeleteResult,
 } from './googleDriveSync';
-import { getInAppVoiceSettings, setInAppVoiceSettings, InAppVoiceSettings } from './audio';
+import {
+  getInAppVoiceSettings,
+  setInAppVoiceSettings,
+  InAppVoiceSettings,
+  getVoicePreferences,
+  setAllVoicePreferences,
+  setSoundEffectsEnabled,
+} from './audio';
 
 export const STORAGE_KEY = 'kigo_app_state_v3';
 export const ACCOUNT_PREFIX_V4 = 'kigo_account_v4_';
 export const ACTIVE_EMAIL_KEY = 'kigo_active_email_v4';
 export const ACCOUNTS_INDEX_KEY = 'kigo_accounts_list_v2';
+export const CHAT_THREADS_STORAGE_KEY = 'kigo_ai_chat_threads_v1';
 export const DEFAULT_USER_EMAIL = '';
 export const DEFAULT_USERNAME = 'Apprenant';
+
+export const DEFAULT_USER_PREFERENCES: UserPreferences = {
+  activeTab: 'learn',
+  curriculumCategoryFilter: 'all',
+  selectedUnitIdByLang: {},
+  questsActiveTab: 'weekly',
+  leaderboardActiveTab: 'league',
+  aiTutorScenarioId: 'cafe',
+  aiTutorLevel: 'débutant',
+  soundEffectsEnabled: true,
+  autoSpeakEnabled: true,
+  sidebarCollapsed: false,
+  compactMode: false,
+  voicePreferencesByLang: {},
+};
+
+export function loadAiChatThreads(): Record<string, ConversationMessage[]> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(CHAT_THREADS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveAiChatThreads(threads?: Record<string, ConversationMessage[]>): void {
+  if (typeof window === 'undefined' || !threads || typeof threads !== 'object') return;
+  try {
+    window.localStorage.setItem(CHAT_THREADS_STORAGE_KEY, JSON.stringify(threads));
+  } catch {
+    // ignore quota errors
+  }
+}
 
 export interface SavedAccountSummary {
   email: string;
@@ -59,6 +105,8 @@ export interface FullUserSession {
   weeklyChallenges: WeeklyChallengesState;
   lessonHistory: LessonHistoryEntry[];
   voiceSettings?: InAppVoiceSettings;
+  preferences?: UserPreferences;
+  aiChatThreads?: Record<string, ConversationMessage[]>;
 }
 
 const DEFAULT_AVATAR =
@@ -112,9 +160,6 @@ export async function inspectProgressFromGoogleDrive(
   const res = await inspectGoogleDriveSave(token);
   if (res.session) {
     res.session = sanitizeLoadedAccount(res.session, res.session.stats?.email || DEFAULT_USER_EMAIL);
-    if (res.session.voiceSettings) {
-      setInAppVoiceSettings(res.session.voiceSettings);
-    }
   }
   return res;
 }
@@ -166,10 +211,18 @@ export function saveUserProgress(session: FullUserSession): void {
     const accountKeyV4 = `${ACCOUNT_PREFIX_V4}${normalizedEmail}`;
     const trimmedHistory = (session.lessonHistory || []).slice(0, 250);
 
+    const mergedPrefs: UserPreferences = {
+      ...DEFAULT_USER_PREFERENCES,
+      ...(session.preferences || {}),
+      voicePreferencesByLang:
+        session.preferences?.voicePreferencesByLang || getVoicePreferences(),
+    };
     const accountPayload = {
       ...session,
       lessonHistory: trimmedHistory,
       voiceSettings: session.voiceSettings || getInAppVoiceSettings(),
+      preferences: mergedPrefs,
+      aiChatThreads: session.aiChatThreads || loadAiChatThreads(),
       savedAt: Date.now(),
     };
 
@@ -255,6 +308,31 @@ export function sanitizeLoadedAccount(parsed: any, activeEmail: string): FullUse
     setInAppVoiceSettings(parsed.voiceSettings);
   }
 
+  const sanitizedPrefs: UserPreferences = {
+    ...DEFAULT_USER_PREFERENCES,
+    ...(parsed?.preferences || {}),
+    selectedUnitIdByLang:
+      parsed?.preferences?.selectedUnitIdByLang &&
+      typeof parsed.preferences.selectedUnitIdByLang === 'object'
+        ? parsed.preferences.selectedUnitIdByLang
+        : {},
+    voicePreferencesByLang:
+      parsed?.preferences?.voicePreferencesByLang &&
+      typeof parsed.preferences.voicePreferencesByLang === 'object'
+        ? parsed.preferences.voicePreferencesByLang
+        : getVoicePreferences(),
+  };
+
+  setSoundEffectsEnabled(sanitizedPrefs.soundEffectsEnabled);
+  if (sanitizedPrefs.voicePreferencesByLang) {
+    setAllVoicePreferences(sanitizedPrefs.voicePreferencesByLang);
+  }
+
+  const threads =
+    parsed?.aiChatThreads && typeof parsed.aiChatThreads === 'object'
+      ? parsed.aiChatThreads
+      : loadAiChatThreads();
+
   return {
     stats: st,
     completedLessonIds: langCompleted,
@@ -275,6 +353,8 @@ export function sanitizeLoadedAccount(parsed: any, activeEmail: string): FullUse
     weeklyChallenges: syncWeeklyState(parsed?.weeklyChallenges),
     lessonHistory: loadedHistory,
     voiceSettings: parsed?.voiceSettings || getInAppVoiceSettings(),
+    preferences: sanitizedPrefs,
+    aiChatThreads: threads,
   };
 }
 

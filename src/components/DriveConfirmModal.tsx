@@ -102,6 +102,9 @@ export const DriveConfirmModal: React.FC<DriveConfirmModalProps> = ({
                   </div>
                 )}
               </div>
+              <p className="text-[11px] text-slate-400 leading-snug pt-0.5">
+                Inclus : progression multi-langues · paramètres audio & voix · sélections (langue, unité, onglet, scénario) · conversations tuteur IA.
+              </p>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
